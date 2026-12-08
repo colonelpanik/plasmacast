@@ -1,67 +1,50 @@
-# PlasmaCast — KDE 6 Plasma Weather & Moving Radar Suite
+<p align="center">
+  <img src="assets/plasmacast-logo.svg" alt="PlasmaCast Logo" width="136" height="136">
+</p>
 
-A native KDE 6 Plasma weather application and Plasma 6 widget sharing a single C++ / Qt 6 core library (`org.colonelpanik.plasmacast.core`).
+<h1 align="center">PlasmaCast</h1>
 
-## Features
+<p align="center">
+  <strong>Native KDE Plasma 6 weather app &amp; panel widget with animated radar, satellite, lightning, air quality, and moving forecast maps — free and keyless out of the box.</strong>
+</p>
 
-- **Free & Keyless by Default — Region-Aware Official Open Data**:
-  - **Forecasts & City Search**: Current conditions, 48-hour hourly forecast, 10-day daily forecast, and worldwide city search via **Open-Meteo** (free for non-commercial use, up to 10,000 requests/day — supports 5–15 minute refresh intervals with no API key).
-  - **Smart Per-Location Radar Auto-Detection**: Automatically selects the best free, non-rate-limited official radar source for each city (with per-city manual overrides, or automatic **OpenWeatherMap** default when an OWM API key is configured):
-    - **Europe, France, Mediterranean & Africa**: **EUMETSAT Meteosat MTG** precipitation (`mtg_fd:h40b`, 10-min animated) + optional **DWD Europe Radar** (`dwd:NCEW_EU`)
-    - **United States**: **IEM / NOAA NEXRAD** high-zoom 5-minute radar mosaics
-    - **Canada**: **MSC GeoMet (Environment Canada)** 1 km 6-minute radar (`RADAR_1KM_RRAI`)
-    - **Global Fallback**: **RainViewer** (with automatic overzooming past `z = 7` and live HTTP 429 cooldown indicator + region-aware fallback switch)
-  - **Rich Moving Maps & Satellite Layers** (dynamically filtered to show only layers with live data for the active city):
-    - **IR Satellite** (auto-selects **EUMETSAT MTG** in Europe/Africa, **NOAA GOES-East / GOES-West** in Americas, **JMA Himawari-9** in Asia/Oceania via NASA GIBS)
-    - **Live Lightning** (EUMETSAT MTG Lightning Imager `mtg_fd:li_afa`, 5-min animated, Europe & Africa)
-    - **Storm Cells** (EUMETSAT RDT `msg_fes:rdt`, Europe & Africa) & **Active Wildfires** (EUMETSAT MTG FRP `mtg_fd:frp`)
-    - **NOAA NWS Weather Alerts** (US Watches, Warnings & Advisories)
-    - **Air Quality** (live **WAQI / AQICN** measured ground-station AQI badges worldwide)
-    - **Dust Plumes** (**EUMETSAT MTG Dust RGB** in Europe/Africa, **NASA GIBS MODIS Aerosol Optical Depth** elsewhere)
-    - **24-Hour Animated Atmospheric Maps** (fixed Earth-lattice Open-Meteo grids with clamped bicubic interpolation): **Wind Streamline Particles**, **Wind Gusts**, **Temperature**, **Sea-Level Pressure & 4 hPa Isobar Contours (with H/L markers)**, **Cloud Cover**, **24h Rain Forecast**, **Snowfall**, **Humidity**, **UV Index**, and **European Pollen**
-- **Optional API-Key Provider**:
-  - Pluggable **OpenWeatherMap** provider stored securely in **KDE Wallet** (`KF6Wallet`), unlocking alternate forecasts and OWM global map layers (`precipitation_new`, `clouds_new`, `temp_new`, `wind_new`, `pressure_new`).
-- **Hybrid KDE 6 Architecture**:
-  - **Plasma 6 Widget (`org.colonelpanik.plasmacast`)**: Lightweight panel/desktop widget with compact temperature/icon view, expandable Overview/Radar/Cities tabs, and a **native Qt 6/QML double-buffered radar map** (zero Chromium/WebEngine overhead inside `plasmashell`).
-  - **Standalone Kirigami 6 App (`plasmacast`)**: Full dashboard with `KF6QuickCharts`, full-bleed moving maps (`QtWebEngineQuick` + `QtWebChannel`) + lightweight native mode, city manager, and settings.
-  - **Live Cross-Process Sync**: Saved cities, active location, units, and provider preferences sync automatically between the widget and standalone app via `KConfigWatcher`.
+<p align="center">
+  <img src="https://img.shields.io/badge/KDE-Plasma%206-1D99F3?logo=kde&logoColor=white" alt="KDE Plasma 6">
+  <img src="https://img.shields.io/badge/Qt-6-41CD52?logo=qt&logoColor=white" alt="Qt 6">
+  <img src="https://img.shields.io/badge/Kirigami-6-3DAEE9" alt="Kirigami 6">
+  <img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0">
+</p>
 
-## Build & Local Install (No Root Required)
+---
 
-```bash
-./scripts/install-local.sh
-```
+## Highlights
 
-Or manually:
+- **App + Widget, One Core** — Lightweight **Plasma 6 panel/desktop widget** (native Qt/QML radar, zero Chromium in `plasmashell`) paired with a full **Kirigami 6 desktop app** (`plasmacast`), synced live via `KConfigWatcher`.
+- **No API Key Required** — Powered by free, official open-data feeds with smart per-city auto-detection (plus optional **OpenWeatherMap** API key support stored securely in **KDE Wallet**):
+  - **Radar**: EUMETSAT MTG (Europe/Africa), DWD (Europe), IEM/NOAA NEXRAD (US), MSC GeoMet (Canada), RainViewer (Global fallback)
+  - **Satellite & Hazards**: EUMETSAT IR, Live Lightning, Storm Cells, Dust RGB & Wildfires • NOAA GOES-East/West & NWS Alerts • JMA Himawari-9 & MODIS Aerosol (NASA GIBS)
+  - **Forecast & Air Quality**: Open-Meteo 48h/10-day forecasts, worldwide city search, live **WAQI** ground-station AQI, and 24h animated **Wind Particles**, **Pressure & Isobars**, **Temperature**, **Clouds**, **Rain**, **Snow**, **Humidity**, **UV**, and **European Pollen**
+- **Region-Aware Maps** — Automatically shows only the layers with live data for the selected city, with unit-aware legends and HTTP 429 rate-limit indicators.
+
+## Quick Start
+
+Requires **Qt 6** (`Quick`, `WebEngineQuick`, `WebChannel`), **KDE Frameworks 6** (`Kirigami`, `Config`, `Wallet`, `DBusAddons`, `QuickCharts`), **libplasma**, `cmake`, and `ninja`.
 
 ```bash
-cmake -B build -G Ninja -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DBUILD_TESTING=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
-cmake --install build
+git clone https://github.com/colonelpanik/plasmacast.git
+cd plasmacast
+./scripts/install-local.sh   # Builds, runs CTest, and installs to ~/.local
 ```
 
-## Running & Previewing
+**Run the app or preview the widget:**
 
-- **Standalone App**:
-  ```bash
-  ./scripts/run-app.sh
-  ```
-- **Plasma 6 Widget Preview (`plasmawindowed`)**:
-  ```bash
-  ./scripts/preview-widget.sh
-  ```
-- **Add to Plasma 6 Panel / Desktop**:
-  - For `~/.local` installs, ensure `~/.local/lib/qml` is in `QML_IMPORT_PATH` and `~/.local/lib` is in `LD_LIBRARY_PATH` (or install system-wide with `-DCMAKE_INSTALL_PREFIX=/usr`), then right-click your Plasma panel → *Add or Manage Widgets* → search **PlasmaCast**.
+```bash
+./scripts/run-app.sh          # Launch standalone Kirigami 6 app
+./scripts/preview-widget.sh   # Preview Plasma 6 widget in plasmawindowed
+```
 
-## Data Attribution
+> **Adding to your Plasma 6 panel:** Install system-wide with `-DCMAKE_INSTALL_PREFIX=/usr` (or add `~/.local/lib/qml` to `QML_IMPORT_PATH` and `~/.local/lib` to `LD_LIBRARY_PATH`), then right-click your panel → **Add or Manage Widgets** → **PlasmaCast**.
 
-- Weather, Geocoding & Atmospheric/Pollen Grid data by [Open-Meteo.com](https://open-meteo.com/) (CC-BY 4.0)
-- European/African Satellite, Precipitation, Dust RGB, Lightning, Storm Cells & Wildfire layers by [EUMETSAT](https://www.eumetsat.int/) & [DWD](https://www.dwd.de/)
-- US Radar & Alerts by [Iowa Environmental Mesonet (IEM)](https://mesonet.agron.iastate.edu/) / [NOAA NWS](https://www.weather.gov/)
-- Canadian Radar by [MSC GeoMet / Environment and Climate Change Canada](https://eccc-msc.github.io/open-data/)
-- Global Satellite & Aerosol Imagery by [NASA GIBS](https://earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs) (GOES-East, GOES-West, Himawari-9, MODIS)
-- Live Air Quality Stations by [World Air Quality Index (WAQI / AQICN)](https://waqi.info/)
-- Global Radar fallback by [RainViewer](https://www.rainviewer.com/)
-- Basemap tiles by © Esri & © OpenStreetMap contributors
-- Optional API-key forecast/map tiles by [OpenWeatherMap](https://openweathermap.org/)
+## Data Credits
+
+[Open-Meteo](https://open-meteo.com/) (CC-BY 4.0) · [EUMETSAT](https://www.eumetsat.int/) · [DWD](https://www.dwd.de/) · [NOAA / IEM](https://mesonet.agron.iastate.edu/) · [MSC GeoMet](https://eccc-msc.github.io/open-data/) · [NASA GIBS](https://earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs) · [WAQI](https://waqi.info/) · [RainViewer](https://www.rainviewer.com/) · Esri &amp; OpenStreetMap · Optional [OpenWeatherMap](https://openweathermap.org/)
