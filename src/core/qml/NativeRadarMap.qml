@@ -307,16 +307,22 @@ Item {
         radius: 6
         color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.85)
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.14)
-        implicitWidth: legendCol.implicitWidth + 14
+        implicitWidth: Math.min(Math.max(120, root.width - (root.compactControls ? 54 : 76)), legendCol.implicitWidth + 14)
         implicitHeight: legendCol.implicitHeight + 10
+        clip: true
 
         ColumnLayout {
             id: legendCol
-            anchors.centerIn: parent
+            anchors.fill: parent
+            anchors.margins: 5
+            anchors.leftMargin: 7
+            anchors.rightMargin: 7
             spacing: 3
 
             readonly property string radarSource: root.controller && root.controller.radarModel
                 ? root.controller.radarModel.activeSource : "rainviewer"
+            readonly property bool imperial: root.controller && root.controller.settings
+                ? root.controller.settings.isImperial : false
 
             RowLayout {
                 spacing: 6
@@ -415,17 +421,21 @@ Item {
                     }
                 }
                 QQC2.Label {
-                    text: legendCol.radarSource === "eumetsat_rain" ? "50+ mm/h" : "Heavy"
+                    text: legendCol.radarSource === "eumetsat_rain"
+                        ? (legendCol.imperial ? "2.0+ in/h" : "50+ mm/h")
+                        : "Heavy"
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     opacity: 0.8
                 }
             }
 
             QQC2.Label {
+                Layout.fillWidth: true
                 text: (root.controller && root.controller.radarModel ? root.controller.radarModel.attribution : "")
                       + " • " + (root.controller ? root.controller.basemapAttribution(root.isDarkUi) : "")
                 font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
                 opacity: 0.65
+                elide: Text.ElideRight
             }
         }
     }

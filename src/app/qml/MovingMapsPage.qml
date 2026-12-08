@@ -392,7 +392,7 @@ Kirigami.Page {
                     }
                 }
 
-                // EUMETSAT MTG H40B official rainfall intensity gradient (0..50+ mm/h)
+                // EUMETSAT MTG H40B official rainfall intensity gradient (0..50+ mm/h linear)
                 Rectangle {
                     visible: root.activeLayer === "radar" && legendCard.radarSource === "eumetsat_rain"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
@@ -401,13 +401,14 @@ Kirigami.Page {
                         GradientStop { position: 0.00; color: "#ccffcc" }
                         GradientStop { position: 0.08; color: "#99e599" }
                         GradientStop { position: 0.14; color: "#66cc66" }
-                        GradientStop { position: 0.20; color: "#33b233" }
-                        GradientStop { position: 0.29; color: "#3399cc" }
-                        GradientStop { position: 0.39; color: "#3366ff" }
-                        GradientStop { position: 0.48; color: "#0000ff" }
-                        GradientStop { position: 0.58; color: "#6600cc" }
-                        GradientStop { position: 0.76; color: "#9933cc" }
-                        GradientStop { position: 0.94; color: "#cc0099" }
+                        GradientStop { position: 0.19; color: "#33b233" }
+                        GradientStop { position: 0.21; color: "#3399cc" }
+                        GradientStop { position: 0.30; color: "#3366ff" }
+                        GradientStop { position: 0.40; color: "#0000ff" }
+                        GradientStop { position: 0.50; color: "#6600cc" }
+                        GradientStop { position: 0.60; color: "#9933cc" }
+                        GradientStop { position: 0.80; color: "#cc0099" }
+                        GradientStop { position: 0.96; color: "#cc0099" }
                         GradientStop { position: 1.00; color: "#7f007f" }
                     }
                 }
@@ -698,8 +699,8 @@ Kirigami.Page {
                             default:
                                 switch (legendCard.radarSource) {
                                 case "eumetsat_rain":
-                                    return imp ? ["0", "0.16", "0.4", "0.8", "1.2", "1.6", "2.0+"]
-                                               : ["0", "4", "10", "20", "30", "40", "50+"]
+                                    return imp ? ["0", "0.4", "0.8", "1.2", "1.6", "2.0+"]
+                                               : ["0", "10", "20", "30", "40", "50+"]
                                 case "dwd_eu":
                                     return imp ? ["0.01", "0.04", "0.2", "0.6", "1.8", "6+"]
                                                : ["0.1", "1", "5", "15", "45", "150+"]
