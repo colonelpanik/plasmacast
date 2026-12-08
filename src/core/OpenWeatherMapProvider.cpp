@@ -287,7 +287,7 @@ bool OpenWeatherMapProvider::parseForecastJson(const QByteArray &data,
         }
     }
 
-    for (auto it = dayMap.cbegin(); it != dayMap.cend(); ++it) {
+    for (auto it = dayMap.constBegin(); it != dayMap.constEnd(); ++it) {
         DailyForecast df;
         df.date = it.key();
         df.tempMinC = it.value().minC;

@@ -45,7 +45,7 @@ void AppSettings::loadFromConfig()
         const QJsonDocument ovDoc = QJsonDocument::fromJson(overridesJson.toUtf8());
         if (ovDoc.isObject()) {
             const QJsonObject obj = ovDoc.object();
-            for (auto it = obj.cbegin(); it != obj.cend(); ++it) {
+            for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
                 if (it.value().isString() && !it.value().toString().isEmpty()) {
                     m_locationRadarOverrides.insert(it.key(), it.value().toString());
                 }
@@ -107,7 +107,7 @@ void AppSettings::saveSettings()
     general.writeEntry(QStringLiteral("owmMapLayer"), m_owmMapLayer);
     general.writeEntry(QStringLiteral("mapTheme"), m_mapTheme);
     QJsonObject ovObj;
-    for (auto it = m_locationRadarOverrides.cbegin(); it != m_locationRadarOverrides.cend(); ++it) {
+    for (auto it = m_locationRadarOverrides.constBegin(); it != m_locationRadarOverrides.constEnd(); ++it) {
         ovObj.insert(it.key(), it.value());
     }
     general.writeEntry(QStringLiteral("locationRadarOverridesJson"),
