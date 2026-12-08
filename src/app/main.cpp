@@ -92,6 +92,9 @@ int main(int argc, char *argv[])
     KDBusService service(KDBusService::Unique);
 
     QQmlApplicationEngine engine;
+#ifdef PLASMACAST_INSTALL_QMLDIR
+    engine.addImportPath(QStringLiteral(PLASMACAST_INSTALL_QMLDIR));
+#endif
     engine.addImageProvider(QStringLiteral("plasmacasttiles"), new PlasmaCast::TileImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("appNavBridge"), &navBridge);
 

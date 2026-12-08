@@ -29,6 +29,11 @@ qt_add_resources(plasmacast "map_assets"
         assets/map/moving_map.js
 )
 
+target_compile_definitions(plasmacast
+    PRIVATE
+        PLASMACAST_INSTALL_QMLDIR="${KDE_INSTALL_FULL_QMLDIR}"
+)
+
 target_link_libraries(plasmacast
     PRIVATE
         plasmacastcore

@@ -91,17 +91,18 @@ sudo dnf install gcc-c++ cmake ninja-build extra-cmake-modules gettext \
 ```bash
 git clone https://github.com/colonelpanik/plasmacast.git
 cd plasmacast
-./scripts/install-local.sh   # Builds, runs CTest, and installs to ~/.local
+./scripts/install-system.sh  # Recommended: installs to /usr so the Plasma 6 panel widget works immediately
 ```
 
-**Run the app or preview the widget:**
+Or install locally into `~/.local` for testing without `sudo`:
 
 ```bash
-./scripts/run-app.sh          # Launch standalone Kirigami 6 app
-./scripts/preview-widget.sh   # Preview Plasma 6 widget in plasmawindowed
+./scripts/install-local.sh   # Builds, runs CTest, and installs to ~/.local
+./scripts/run-app.sh         # Launch standalone Kirigami 6 app
+./scripts/preview-widget.sh  # Preview Plasma 6 widget in plasmawindowed
 ```
 
-> **Adding to your Plasma 6 panel:** Install system-wide with `-DCMAKE_INSTALL_PREFIX=/usr` (or add `~/.local/lib/qml` to `QML_IMPORT_PATH` and `~/.local/lib` to `LD_LIBRARY_PATH`), then right-click your panel → **Add or Manage Widgets** → **PlasmaCast**.
+> **Adding to your Plasma 6 panel:** Right-click your panel → **Add or Manage Widgets** → **PlasmaCast**. Because `plasmashell` only searches system QML plugin directories by default, use `./scripts/install-system.sh` (or export your local QML dir in `~/.config/plasma-workspace/env/plasmacast.sh` and re-login).
 
 ## Data Credits
 
