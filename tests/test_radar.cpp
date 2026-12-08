@@ -64,8 +64,8 @@ private Q_SLOTS:
         QVERIFY(eumLi.first().tileUrlTemplate.contains(QStringLiteral("mtg_fd:li_afa")));
 
         const auto dwd = RadarTimelineModel::buildDwdEuropeFrames(nowUtc);
-        QCOMPARE(dwd.size(), 6);
-        QVERIFY(dwd.first().tileUrlTemplate.contains(QStringLiteral("dwd:NCEW_EU")));
+        QCOMPARE(dwd.size(), 8);
+        QVERIFY(dwd.first().tileUrlTemplate.contains(QStringLiteral("dwd:Niederschlagsradar")));
 
         const auto ca = RadarTimelineModel::buildGeoMetCanadaFrames(nowUtc);
         QCOMPARE(ca.size(), 8);

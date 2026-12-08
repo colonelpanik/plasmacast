@@ -304,6 +304,8 @@ Kirigami.Page {
 
             readonly property bool imperial: root.controller && root.controller.settings
                 ? root.controller.settings.isImperial : false
+            readonly property string radarSource: root.controller && root.controller.radarModel
+                ? root.controller.radarModel.activeSource : "rainviewer"
             readonly property bool inEumetsatDisk: root.controller && root.controller.activeLocation
                 ? (root.controller.activeLocation.latitude >= -55.0 && root.controller.activeLocation.latitude <= 72.0
                    && root.controller.activeLocation.longitude >= -55.0 && root.controller.activeLocation.longitude <= 55.0)
@@ -338,7 +340,14 @@ Kirigami.Page {
                             case "aqi": return "Air Quality (Live Stations)"
                             case "dust": return "Dust Plumes"
                             case "pollen": return "Pollen (Europe)"
-                            default: return "Precipitation Radar"
+                            default:
+                                switch (legendCard.radarSource) {
+                                case "eumetsat_rain": return "EUMETSAT Rain Rate"
+                                case "dwd_eu": return "DWD Rain Radar"
+                                case "geomet_ca": return "MSC GeoMet Radar"
+                                case "nexrad": return "NEXRAD Reflectivity"
+                                default: return "Precipitation Radar"
+                                }
                             }
                         }
                         font.bold: true
@@ -349,7 +358,7 @@ Kirigami.Page {
                         text: {
                             switch (root.activeLayer) {
                             case "satellite": return "Cold Tops"
-                            case "lightning": return "5m Flash"
+                            case "lightning": return "flashes / 5m"
                             case "storms": return "EU/Africa"
                             case "us_alerts": return "Live WWA"
                             case "fires": return "MW"
@@ -365,7 +374,17 @@ Kirigami.Page {
                             case "aqi": return "US EPA AQI"
                             case "dust": return legendCard.inEumetsatDisk ? "MTG Dust RGB" : "MODIS AOD"
                             case "pollen": return "grains/m³"
-                            default: return "Intensity"
+                            default:
+                                switch (legendCard.radarSource) {
+                                case "eumetsat_rain":
+                                case "dwd_eu":
+                                case "geomet_ca":
+                                    return legendCard.imperial ? "in/h" : "mm/h"
+                                case "nexrad":
+                                    return "dBZ"
+                                default:
+                                    return "Intensity"
+                                }
                             }
                         }
                         font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
@@ -373,9 +392,103 @@ Kirigami.Page {
                     }
                 }
 
-                // Radar / Rain Forecast gradient
+                // EUMETSAT MTG H40B official rainfall intensity gradient (0..50+ mm/h)
                 Rectangle {
-                    visible: root.activeLayer === "radar" || root.activeLayer === "precip"
+                    visible: root.activeLayer === "radar" && legendCard.radarSource === "eumetsat_rain"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#ccffcc" }
+                        GradientStop { position: 0.08; color: "#99e599" }
+                        GradientStop { position: 0.14; color: "#66cc66" }
+                        GradientStop { position: 0.20; color: "#33b233" }
+                        GradientStop { position: 0.29; color: "#3399cc" }
+                        GradientStop { position: 0.39; color: "#3366ff" }
+                        GradientStop { position: 0.48; color: "#0000ff" }
+                        GradientStop { position: 0.58; color: "#6600cc" }
+                        GradientStop { position: 0.76; color: "#9933cc" }
+                        GradientStop { position: 0.94; color: "#cc0099" }
+                        GradientStop { position: 1.00; color: "#7f007f" }
+                    }
+                }
+
+                // DWD Niederschlagsradar official gradient (0.1..150+ mm/h)
+                Rectangle {
+                    visible: root.activeLayer === "radar" && legendCard.radarSource === "dwd_eu"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#33ffff" }
+                        GradientStop { position: 0.14; color: "#019934" }
+                        GradientStop { position: 0.29; color: "#99cc01" }
+                        GradientStop { position: 0.43; color: "#ffff01" }
+                        GradientStop { position: 0.57; color: "#ff8901" }
+                        GradientStop { position: 0.71; color: "#fe0000" }
+                        GradientStop { position: 0.86; color: "#cc0098" }
+                        GradientStop { position: 0.93; color: "#6600cb" }
+                        GradientStop { position: 1.00; color: "#0000fe" }
+                    }
+                }
+
+                // MSC GeoMet Canada RADAR_1KM_RRAI official gradient (0.1..200+ mm/h)
+                Rectangle {
+                    visible: root.activeLayer === "radar" && legendCard.radarSource === "geomet_ca"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#92c9fe" }
+                        GradientStop { position: 0.12; color: "#00a9e5" }
+                        GradientStop { position: 0.20; color: "#00e737" }
+                        GradientStop { position: 0.32; color: "#009800" }
+                        GradientStop { position: 0.44; color: "#f3f800" }
+                        GradientStop { position: 0.56; color: "#feb200" }
+                        GradientStop { position: 0.66; color: "#fe4000" }
+                        GradientStop { position: 0.78; color: "#f6069d" }
+                        GradientStop { position: 0.88; color: "#6c069f" }
+                        GradientStop { position: 1.00; color: "#300049" }
+                    }
+                }
+
+                // IEM / NOAA NEXRAD N0Q reflectivity gradient (10..65+ dBZ)
+                Rectangle {
+                    visible: root.activeLayer === "radar" && legendCard.radarSource === "nexrad"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#04e9e7" }
+                        GradientStop { position: 0.18; color: "#019ff4" }
+                        GradientStop { position: 0.34; color: "#00ff00" }
+                        GradientStop { position: 0.50; color: "#009000" }
+                        GradientStop { position: 0.66; color: "#ffff00" }
+                        GradientStop { position: 0.76; color: "#ff9000" }
+                        GradientStop { position: 0.88; color: "#ff0000" }
+                        GradientStop { position: 1.00; color: "#ff00ff" }
+                    }
+                }
+
+                // RainViewer Universal Blue (scheme 2) / OWM fallback radar gradient
+                Rectangle {
+                    visible: root.activeLayer === "radar"
+                             && legendCard.radarSource !== "eumetsat_rain"
+                             && legendCard.radarSource !== "dwd_eu"
+                             && legendCard.radarSource !== "geomet_ca"
+                             && legendCard.radarSource !== "nexrad"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#88ddee" }
+                        GradientStop { position: 0.25; color: "#0099ff" }
+                        GradientStop { position: 0.48; color: "#0055cc" }
+                        GradientStop { position: 0.65; color: "#ffee00" }
+                        GradientStop { position: 0.80; color: "#ff8800" }
+                        GradientStop { position: 0.92; color: "#dd0000" }
+                        GradientStop { position: 1.00; color: "#cc00aa" }
+                    }
+                }
+
+                // Open-Meteo Rain Forecast heatmap gradient (matches PRECIP_STOPS in moving_map.js)
+                Rectangle {
+                    visible: root.activeLayer === "precip"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -400,9 +513,23 @@ Kirigami.Page {
                     }
                 }
 
-                // Lightning / Storms / Wildfires / NWS Alerts gradient
+                // EUMETSAT MTG Lightning Imager official gradient (1..20+ flashes / 5m)
                 Rectangle {
-                    visible: root.activeLayer === "lightning" || root.activeLayer === "storms"
+                    visible: root.activeLayer === "lightning"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#ffffc9" }
+                        GradientStop { position: 0.25; color: "#fed471" }
+                        GradientStop { position: 0.50; color: "#fd8e3c" }
+                        GradientStop { position: 0.75; color: "#e41d1c" }
+                        GradientStop { position: 1.00; color: "#8b0026" }
+                    }
+                }
+
+                // Storms / Wildfires / NWS Alerts gradient
+                Rectangle {
+                    visible: root.activeLayer === "storms"
                              || root.activeLayer === "fires" || root.activeLayer === "us_alerts"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
@@ -550,7 +677,7 @@ Kirigami.Page {
                             const imp = legendCard.imperial
                             switch (root.activeLayer) {
                             case "satellite": return ["Clear/Warm", "Mid Cloud", "Cold Tops"]
-                            case "lightning": return ["Isolated", "Active", "Severe", "Intense"]
+                            case "lightning": return ["1", "5", "10", "15", "20+"]
                             case "storms": return ["Growing", "Mature", "Severe"]
                             case "us_alerts": return ["Advisory", "Watch", "Warning"]
                             case "fires": return ["Low", "Moderate", "High", "Extreme"]
@@ -568,7 +695,22 @@ Kirigami.Page {
                                 ? ["Clear Sky", "Clouds", "Thin Dust", "Dust Plume"]
                                 : ["0.1 Light", "0.4 Mod", "0.7 Heavy", "1.0+ Dense"]
                             case "pollen": return ["Low", "Mod", "High", "V.High"]
-                            default: return ["Light", "Mod", "Heavy", "Extreme"]
+                            default:
+                                switch (legendCard.radarSource) {
+                                case "eumetsat_rain":
+                                    return imp ? ["0", "0.16", "0.4", "0.8", "1.2", "1.6", "2.0+"]
+                                               : ["0", "4", "10", "20", "30", "40", "50+"]
+                                case "dwd_eu":
+                                    return imp ? ["0.01", "0.04", "0.2", "0.6", "1.8", "6+"]
+                                               : ["0.1", "1", "5", "15", "45", "150+"]
+                                case "geomet_ca":
+                                    return imp ? ["0.01", "0.08", "0.3", "1.0", "2.5", "8+"]
+                                               : ["0.1", "2", "8", "24", "64", "200+"]
+                                case "nexrad":
+                                    return ["10", "25", "40", "50", "65+"]
+                                default:
+                                    return ["Light", "Mod", "Heavy", "Intense", "Hail"]
+                                }
                             }
                         }
 

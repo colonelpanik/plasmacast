@@ -208,7 +208,7 @@ QString RadarTimelineModel::attribution() const
         return QStringLiteral("Lightning: EUMETSAT MTG LI (Europe/Africa, 5m)");
     }
     if (m_activeSource == QStringLiteral("dwd_eu")) {
-        return QStringLiteral("Radar: DWD NCEW Europe (10m)");
+        return QStringLiteral("Radar: DWD Niederschlagsradar (Central EU, 5m)");
     }
     if (m_activeSource == QStringLiteral("nexrad")) {
         return QStringLiteral("Radar: IEM / NOAA NEXRAD (US, 5m)");
@@ -783,26 +783,26 @@ QVector<RadarFrame> RadarTimelineModel::buildWaqiAirQualityFrames(const QDateTim
 
 QVector<RadarFrame> RadarTimelineModel::buildDwdEuropeFrames(const QDateTime &nowUtc)
 {
-    // DWD NCEW_EU European composite updates every 5-10 min (~10m latency)
+    // DWD Niederschlagsradar 1km composite updates every 5 minutes (~10m latency)
     const qint64 secs = nowUtc.toSecsSinceEpoch() - 10 * 60;
-    const qint64 aligned = (secs / 600) * 600;
+    const qint64 aligned = (secs / 300) * 300;
     const QDateTime latestUtc = QDateTime::fromSecsSinceEpoch(aligned, QTimeZone::utc());
 
     QVector<RadarFrame> frames;
-    frames.reserve(6);
-    for (int i = 5; i >= 0; --i) {
-        const QDateTime ts = latestUtc.addSecs(-i * 600);
+    frames.reserve(8);
+    for (int i = 7; i >= 0; --i) {
+        const QDateTime ts = latestUtc.addSecs(-i * 300);
         RadarFrame f;
         f.timestampUtc = ts;
         f.label = ts.toLocalTime().toString(QStringLiteral("HH:mm"));
         const QString iso = ts.toString(QStringLiteral("yyyy-MM-dd'T'HH:mm:00.000'Z'"));
         f.tileUrlTemplate = QStringLiteral(
                                 "https://maps.dwd.de/geoserver/dwd/wms?service=WMS&version=1.1.1"
-                                "&request=GetMap&layers=dwd:NCEW_EU&styles=&srs=EPSG:3857"
+                                "&request=GetMap&layers=dwd:Niederschlagsradar&styles=&srs=EPSG:3857"
                                 "&bbox={bbox3857}&width=256&height=256&format=image/png"
                                 "&transparent=true&time=%1")
                                 .arg(iso);
-        f.maxNativeZoom = 10;
+        f.maxNativeZoom = 11;
         f.source = QStringLiteral("dwd_eu");
         frames.append(f);
     }

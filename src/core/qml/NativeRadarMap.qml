@@ -315,28 +315,107 @@ Item {
             anchors.centerIn: parent
             spacing: 3
 
+            readonly property string radarSource: root.controller && root.controller.radarModel
+                ? root.controller.radarModel.activeSource : "rainviewer"
+
             RowLayout {
                 spacing: 6
                 QQC2.Label {
-                    text: "Light"
+                    text: legendCol.radarSource === "eumetsat_rain" ? "0" : "Light"
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     opacity: 0.8
                 }
+                // EUMETSAT MTG H40B (Europe/Africa)
                 Rectangle {
-                    Layout.preferredWidth: root.compactControls ? 72 : 108
+                    visible: legendCol.radarSource === "eumetsat_rain"
+                    Layout.preferredWidth: root.compactControls ? 82 : 120
                     Layout.preferredHeight: 6
                     radius: 3
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#4cc9f0" }
-                        GradientStop { position: 0.35; color: "#3a86ff" }
-                        GradientStop { position: 0.65; color: "#ffbe0b" }
-                        GradientStop { position: 0.85; color: "#fb5607" }
-                        GradientStop { position: 1.0; color: "#d90429" }
+                        GradientStop { position: 0.00; color: "#ccffcc" }
+                        GradientStop { position: 0.14; color: "#66cc66" }
+                        GradientStop { position: 0.22; color: "#33b233" }
+                        GradientStop { position: 0.33; color: "#3399cc" }
+                        GradientStop { position: 0.48; color: "#0000ff" }
+                        GradientStop { position: 0.65; color: "#6600cc" }
+                        GradientStop { position: 0.82; color: "#9933cc" }
+                        GradientStop { position: 0.94; color: "#cc0099" }
+                        GradientStop { position: 1.00; color: "#7f007f" }
+                    }
+                }
+                // DWD Niederschlagsradar
+                Rectangle {
+                    visible: legendCol.radarSource === "dwd_eu"
+                    Layout.preferredWidth: root.compactControls ? 82 : 120
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#33ffff" }
+                        GradientStop { position: 0.16; color: "#019934" }
+                        GradientStop { position: 0.36; color: "#ffff01" }
+                        GradientStop { position: 0.57; color: "#ff8901" }
+                        GradientStop { position: 0.75; color: "#fe0000" }
+                        GradientStop { position: 0.90; color: "#cc0098" }
+                        GradientStop { position: 1.00; color: "#0000fe" }
+                    }
+                }
+                // MSC GeoMet Canada
+                Rectangle {
+                    visible: legendCol.radarSource === "geomet_ca"
+                    Layout.preferredWidth: root.compactControls ? 82 : 120
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#92c9fe" }
+                        GradientStop { position: 0.20; color: "#00e737" }
+                        GradientStop { position: 0.35; color: "#009800" }
+                        GradientStop { position: 0.50; color: "#f3f800" }
+                        GradientStop { position: 0.68; color: "#fe4000" }
+                        GradientStop { position: 0.84; color: "#f6069d" }
+                        GradientStop { position: 1.00; color: "#300049" }
+                    }
+                }
+                // IEM / NOAA NEXRAD
+                Rectangle {
+                    visible: legendCol.radarSource === "nexrad"
+                    Layout.preferredWidth: root.compactControls ? 82 : 120
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#04e9e7" }
+                        GradientStop { position: 0.25; color: "#00ff00" }
+                        GradientStop { position: 0.48; color: "#009000" }
+                        GradientStop { position: 0.66; color: "#ffff00" }
+                        GradientStop { position: 0.82; color: "#ff0000" }
+                        GradientStop { position: 1.00; color: "#ff00ff" }
+                    }
+                }
+                // RainViewer Universal Blue / fallback
+                Rectangle {
+                    visible: legendCol.radarSource !== "eumetsat_rain"
+                             && legendCol.radarSource !== "dwd_eu"
+                             && legendCol.radarSource !== "geomet_ca"
+                             && legendCol.radarSource !== "nexrad"
+                    Layout.preferredWidth: root.compactControls ? 82 : 120
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#88ddee" }
+                        GradientStop { position: 0.28; color: "#0099ff" }
+                        GradientStop { position: 0.50; color: "#0055cc" }
+                        GradientStop { position: 0.68; color: "#ffee00" }
+                        GradientStop { position: 0.84; color: "#ff8800" }
+                        GradientStop { position: 0.94; color: "#dd0000" }
+                        GradientStop { position: 1.00; color: "#cc00aa" }
                     }
                 }
                 QQC2.Label {
-                    text: "Heavy"
+                    text: legendCol.radarSource === "eumetsat_rain" ? "50+ mm/h" : "Heavy"
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     opacity: 0.8
                 }
