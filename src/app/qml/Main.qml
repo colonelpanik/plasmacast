@@ -41,13 +41,19 @@ Kirigami.ApplicationWindow {
 
     Connections {
         target: appNavBridge
-        function onNavigateRequested(page) {
+        function onNavigateRequested(page, layer) {
             root.navigateTo(page)
+            if (layer && layer !== "") {
+                mapsPage.selectLayerById(layer)
+            }
         }
     }
 
     Component.onCompleted: {
         navigateTo(appNavBridge ? appNavBridge.initialPage : "dashboard")
+        if (appNavBridge && appNavBridge.initialLayer !== "") {
+            mapsPage.selectLayerById(appNavBridge.initialLayer)
+        }
     }
 
     globalDrawer: Kirigami.GlobalDrawer {
@@ -139,6 +145,7 @@ Kirigami.ApplicationWindow {
             }
 
             MovingMapsPage {
+                id: mapsPage
                 controller: weatherController
             }
 

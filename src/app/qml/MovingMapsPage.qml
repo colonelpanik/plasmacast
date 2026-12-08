@@ -33,6 +33,17 @@ Kirigami.Page {
     readonly property bool isGridLayer: activeLayerKind === "weatherGrid" || activeLayerKind === "aqGrid"
     readonly property var layersModel: controller ? controller.availableMapLayers : []
 
+    function selectLayerById(layerId) {
+        const list = layersModel
+        if (!list) return
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id === layerId) {
+                selectLayer(list[i].id, list[i].kind)
+                return
+            }
+        }
+    }
+
     function selectLayer(layerId, layerKind) {
         activeLayer = layerId
         activeLayerKind = layerKind

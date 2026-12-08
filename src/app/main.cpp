@@ -18,26 +18,32 @@
 class AppNavigationBridge : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString initialPage READ initialPage CONSTANT)
+    Q_PROPERTY(QString initialLayer READ initialLayer CONSTANT)
 
 public:
-    explicit AppNavigationBridge(const QString &initialPage, QObject *parent = nullptr)
+    explicit AppNavigationBridge(const QString &initialPage,
+                                 const QString &initialLayer,
+                                 QObject *parent = nullptr)
         : QObject(parent)
         , m_initialPage(initialPage)
+        , m_initialLayer(initialLayer)
     {
     }
 
     QString initialPage() const { return m_initialPage; }
+    QString initialLayer() const { return m_initialLayer; }
 
-    void requestNavigate(const QString &page)
+    void requestNavigate(const QString &page, const QString &layer = QString())
     {
-        Q_EMIT navigateRequested(page);
+        Q_EMIT navigateRequested(page, layer);
     }
 
 Q_SIGNALS:
-    void navigateRequested(const QString &page);
+    void navigateRequested(const QString &page, const QString &layer);
 
 private:
     QString m_initialPage;
+    QString m_initialLayer;
 };
 
 int main(int argc, char *argv[])
@@ -70,12 +76,18 @@ int main(int argc, char *argv[])
                                i18n("Initial page to open (dashboard, maps, cities, settings)"),
                                QStringLiteral("page"),
                                QStringLiteral("dashboard"));
+    QCommandLineOption layerOpt(QStringList{QStringLiteral("l"), QStringLiteral("layer")},
+                                i18n("Initial map layer (radar, satellite, lightning, wind, pressure, temp, aqi, dust)"),
+                                QStringLiteral("layer"),
+                                QString());
     parser.addOption(pageOpt);
+    parser.addOption(layerOpt);
     parser.process(app);
     aboutData.processCommandLine(&parser);
 
     const QString initialPage = parser.value(pageOpt).trimmed().toLower();
-    AppNavigationBridge navBridge(initialPage);
+    const QString initialLayer = parser.value(layerOpt).trimmed().toLower();
+    AppNavigationBridge navBridge(initialPage, initialLayer);
 
     KDBusService service(KDBusService::Unique);
 
@@ -93,11 +105,18 @@ int main(int argc, char *argv[])
                              QStringLiteral("page"),
                              QStringLiteral("page"),
                              QStringLiteral("dashboard"));
+                         QCommandLineOption lOpt(
+                             QStringList{QStringLiteral("l"), QStringLiteral("layer")},
+                             QStringLiteral("layer"),
+                             QStringLiteral("layer"),
+                             QString());
                          subParser.addOption(pOpt);
+                         subParser.addOption(lOpt);
                          subParser.parse(arguments);
                          const QString target = subParser.value(pOpt).trimmed().toLower();
-                         if (!target.isEmpty()) {
-                             navBridge.requestNavigate(target);
+                         const QString targetLayer = subParser.value(lOpt).trimmed().toLower();
+                         if (!target.isEmpty() || !targetLayer.isEmpty()) {
+                             navBridge.requestNavigate(target, targetLayer);
                          }
                          const auto roots = engine.rootObjects();
                          if (!roots.isEmpty()) {

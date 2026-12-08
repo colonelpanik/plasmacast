@@ -17,6 +17,36 @@
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/dashboard.png" alt="PlasmaCast Forecast Dashboard"><br>
+      <sub><b>Forecast Dashboard</b> — Current conditions, mini radar, 24h chart &amp; 10-day outlook</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/wind-particles.png" alt="PlasmaCast Animated Wind Streamlines"><br>
+      <sub><b>Animated Wind Streamlines</b> — Live moving particle flow with speed legend</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/pressure-isobars.png" alt="PlasmaCast Pressure and Isobars"><br>
+      <sub><b>Pressure &amp; Isobars</b> — 4 hPa synoptic contours with High / Low centers</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/air-quality.png" alt="PlasmaCast Live Air Quality"><br>
+      <sub><b>Live Air Quality</b> — Measured WAQI ground-station AQI badges</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="assets/screenshots/plasma-widget.png" alt="PlasmaCast Plasma 6 Panel Widget" width="380"><br>
+  <sub><b>Plasma 6 Panel Widget</b> — Lightweight native QML popup (Overview, Radar &amp; Cities)</sub>
+</p>
+
 ## Highlights
 
 - **App + Widget, One Core** — Lightweight **Plasma 6 panel/desktop widget** (native Qt/QML radar, zero Chromium in `plasmashell`) paired with a full **Kirigami 6 desktop app** (`plasmacast`), synced live via `KConfigWatcher`.
