@@ -1,0 +1,25 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "PlasmaCast Contributors"
+            }
+        ],
+        "Category": "Environment and Weather",
+        "Description": "Live weather forecast and animated native radar map powered by free Open-Meteo, RainViewer, and IEM NEXRAD feeds",
+        "EnabledByDefault": true,
+        "FormFactors": [
+            "desktop",
+            "tablet"
+        ],
+        "Icon": "weather-few-clouds",
+        "Id": "org.colonelpanik.plasmacast",
+        "License": "GPL-3.0-or-later",
+        "Name": "PlasmaCast",
+        "Version": "1.0.0"
+    },
+    "X-Plasma-API": "declarativeappletscript",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

@@ -1,0 +1,202 @@
+import QtQuick
+import QtWebEngine
+import QtWebChannel
+import org.kde.kirigami as Kirigami
+import org.colonelpanik.plasmacast.core
+
+Item {
+    id: root
+
+    required property WeatherController controller
+    property string layerMode: "radar"
+    property string layerKind: "radar" // "radar" | "overlay" | "weatherGrid" | "aqGrid"
+    property int forecastFrameIndex: 0
+    property double overlayOpacity: 0.78
+    property string overlayTileUrlTemplate: ""
+    property int overlayMaxNativeZoom: 11
+    property string overlayAttribution: ""
+
+    readonly property bool isDarkUi: Kirigami.Theme.backgroundColor.hslLightness < 0.5
+
+    function zoomIn() { mapBridge.zoomStepRequested(1.0) }
+    function zoomOut() { mapBridge.zoomStepRequested(-1.0) }
+    function recenter() { mapBridge.recenterRequested() }
+
+    function currentTileTpl() {
+        if (root.layerKind === "overlay") {
+            return root.overlayTileUrlTemplate
+        }
+        return root.controller && root.controller.radarModel ? root.controller.radarModel.currentTileUrlTemplate : ""
+    }
+
+    function currentTileMaxZoom() {
+        if (root.layerKind === "overlay") {
+            return root.overlayMaxNativeZoom
+        }
+        return root.controller && root.controller.radarModel ? root.controller.radarModel.currentMaxNativeZoom : 7
+    }
+
+    function currentTileOpacity() {
+        if (root.layerKind === "overlay") {
+            return root.overlayOpacity
+        }
+        return root.controller && root.controller.radarModel ? root.controller.radarModel.opacity : 0.72
+    }
+
+    function currentTileAttribution() {
+        if (root.layerKind === "overlay") {
+            return root.overlayAttribution
+        }
+        return root.controller && root.controller.radarModel ? root.controller.radarModel.attribution : ""
+    }
+
+    QtObject {
+        id: mapBridge
+        WebChannel.id: "mapBridge"
+
+        property bool isDarkUi: root.isDarkUi
+        property string basemapUrlTemplate: root.controller ? root.controller.basemapUrlTemplate(root.isDarkUi) : ""
+        property string basemapOverlayUrlTemplate: root.controller ? root.controller.basemapOverlayUrlTemplate(root.isDarkUi) : ""
+        property string basemapAttribution: root.controller ? root.controller.basemapAttribution(root.isDarkUi) : ""
+        property string layerMode: root.layerMode
+        property string layerKind: root.layerKind
+        property string radarTileUrlTemplate: root.currentTileTpl()
+        property int radarMaxNativeZoom: root.currentTileMaxZoom()
+        property double radarOpacity: root.currentTileOpacity()
+        property string radarAttribution: root.currentTileAttribution()
+        property double overlayOpacity: root.overlayOpacity
+        property int forecastFrameIndex: root.forecastFrameIndex
+        property bool mapVisible: root.visible
+        property double cityLat: root.controller && root.controller.activeLocation ? root.controller.activeLocation.latitude : 40.71427
+        property double cityLon: root.controller && root.controller.activeLocation ? root.controller.activeLocation.longitude : -74.00597
+        property string cityName: root.controller && root.controller.activeLocation ? root.controller.activeLocation.name : ""
+
+        signal cityChanged(double lat, double lon, string name)
+        signal visualConfigChanged(var config)
+        signal radarFrameChanged(string tpl, int maxZoom, double opacity, string attr)
+        signal forecastFrameChanged(int idx)
+        signal gridPayloadReceived(var grid)
+        signal aqGridPayloadReceived(var grid)
+        signal zoomStepRequested(double delta)
+        signal recenterRequested()
+
+        function requestGrid(north, south, east, west) {
+            if (root.controller) {
+                root.controller.fetchGridForViewport(north, south, east, west)
+            }
+        }
+
+        function requestAirQualityGrid(north, south, east, west) {
+            if (root.controller) {
+                root.controller.fetchAirQualityGridForViewport(north, south, east, west)
+            }
+        }
+
+        function reportRadarRateLimit(retrySeconds) {
+            if (root.layerKind === "radar" && root.controller && root.controller.radarModel) {
+                root.controller.radarModel.notifyRateLimited(retrySeconds)
+            }
+        }
+    }
+
+    function pushVisualConfig() {
+        mapBridge.visualConfigChanged({
+            isDarkUi: root.isDarkUi,
+            basemapUrlTemplate: root.controller ? root.controller.basemapUrlTemplate(root.isDarkUi) : "",
+            basemapOverlayUrlTemplate: root.controller ? root.controller.basemapOverlayUrlTemplate(root.isDarkUi) : "",
+            basemapAttribution: root.controller ? root.controller.basemapAttribution(root.isDarkUi) : "",
+            layerMode: root.layerMode,
+            layerKind: root.layerKind,
+            radarTileUrlTemplate: root.currentTileTpl(),
+            radarMaxNativeZoom: root.currentTileMaxZoom(),
+            radarOpacity: root.currentTileOpacity(),
+            radarAttribution: root.currentTileAttribution(),
+            overlayOpacity: root.overlayOpacity,
+            forecastFrameIndex: root.forecastFrameIndex,
+            mapVisible: root.visible
+        })
+    }
+
+    onVisibleChanged: pushVisualConfig()
+    onLayerModeChanged: pushVisualConfig()
+    onLayerKindChanged: pushVisualConfig()
+    onIsDarkUiChanged: pushVisualConfig()
+    onOverlayOpacityChanged: pushVisualConfig()
+    onOverlayTileUrlTemplateChanged: {
+        if (root.layerKind === "overlay") {
+            mapBridge.radarFrameChanged(root.overlayTileUrlTemplate,
+                                        root.overlayMaxNativeZoom,
+                                        root.overlayOpacity,
+                                        root.overlayAttribution)
+        }
+    }
+    onForecastFrameIndexChanged: mapBridge.forecastFrameChanged(forecastFrameIndex)
+
+    Connections {
+        target: root.controller
+        function onActiveLocationChanged() {
+            if (root.controller && root.controller.activeLocation) {
+                mapBridge.cityChanged(root.controller.activeLocation.latitude,
+                                      root.controller.activeLocation.longitude,
+                                      root.controller.activeLocation.name)
+            }
+        }
+        function onGridDataReady(gridData) {
+            mapBridge.gridPayloadReceived(gridData)
+        }
+        function onAirQualityGridReady(gridData) {
+            mapBridge.aqGridPayloadReceived(gridData)
+        }
+    }
+
+    Connections {
+        target: root.controller ? root.controller.settings : null
+        function onSettingsChanged() {
+            root.pushVisualConfig()
+        }
+    }
+
+    Connections {
+        target: root.controller ? root.controller.radarModel : null
+        function onCurrentFrameChanged() {
+            if (root.layerKind === "radar") {
+                mapBridge.radarFrameChanged(root.currentTileTpl(),
+                                            root.currentTileMaxZoom(),
+                                            root.currentTileOpacity(),
+                                            root.currentTileAttribution())
+            }
+        }
+        function onOpacityChanged() {
+            if (root.layerKind === "radar") {
+                mapBridge.radarFrameChanged(root.currentTileTpl(),
+                                            root.currentTileMaxZoom(),
+                                            root.currentTileOpacity(),
+                                            root.currentTileAttribution())
+            }
+        }
+        function onSourceChanged() {
+            if (root.layerKind === "radar") {
+                mapBridge.radarFrameChanged(root.currentTileTpl(),
+                                            root.currentTileMaxZoom(),
+                                            root.currentTileOpacity(),
+                                            root.currentTileAttribution())
+            }
+        }
+    }
+
+    WebChannel {
+        id: channel
+        registeredObjects: [mapBridge]
+    }
+
+    WebEngineView {
+        id: webView
+        anchors.fill: parent
+        webChannel: channel
+        backgroundColor: root.isDarkUi ? "#12161f" : "#dde5ee"
+        url: "qrc:/plasmacast/map/moving_map.html"
+        settings.localContentCanAccessRemoteUrls: true
+        settings.accelerated2dCanvasEnabled: true
+        settings.webGLEnabled: true
+    }
+}

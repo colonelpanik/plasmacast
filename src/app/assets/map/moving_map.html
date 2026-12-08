@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PlasmaCast Moving Weather Map</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #12161f;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: system-ui, -apple-system, "Noto Sans", sans-serif;
+  }
+  #mapContainer {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+  }
+  #mapContainer.dragging {
+    cursor: grabbing;
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  #heatmapCanvas { pointer-events: none; }
+  #radarCanvas { pointer-events: none; }
+  #particleCanvas { pointer-events: none; }
+  #hudCanvas { pointer-events: none; }
+  #attribution {
+    position: absolute;
+    right: 10px;
+    bottom: 6px;
+    z-index: 20;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.72);
+    background: rgba(15, 20, 30, 0.58);
+    padding: 2px 8px;
+    border-radius: 4px;
+    pointer-events: none;
+  }
+  #attribution.light {
+    color: rgba(20, 25, 35, 0.8);
+    background: rgba(255, 255, 255, 0.75);
+  }
+</style>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body>
+<div id="mapContainer">
+  <canvas id="baseCanvas"></canvas>
+  <canvas id="heatmapCanvas"></canvas>
+  <canvas id="radarCanvas"></canvas>
+  <canvas id="particleCanvas"></canvas>
+  <canvas id="hudCanvas"></canvas>
+  <div id="attribution">Tiles © Esri • Open-Meteo</div>
+</div>
+<script src="moving_map.js"></script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+#include "RadarTimelineModel.h"
+
+#include <QTimeZone>
+#include <QtTest/QtTest>
+
+using namespace PlasmaCast;
+
+class TestRadar : public QObject {
+    Q_OBJECT
+
+private Q_SLOTS:
+    void testRainViewerManifestParsing()
+    {
+        const QByteArray sample =
+            "{"
+            "\"version\":\"2.0\","
+            "\"host\":\"https://tilecache.rainviewer.com\","
+            "\"radar\":{"
+            "\"past\":["
+            "{\"time\":1765170000,\"path\":\"/v2/radar/1765170000\"},"
+            "{\"time\":1765170600,\"path\":\"/v2/radar/1765170600\"}"
+            "]}}";
+
+        QString err;
+        const auto frames = RadarTimelineModel::parseRainViewerManifest(sample, &err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(frames.size(), 2);
+        QCOMPARE(frames.first().maxNativeZoom, 7);
+        QCOMPARE(frames.first().tileUrlTemplate,
+                 QStringLiteral("https://tilecache.rainviewer.com/v2/radar/1765170000/256/{z}/{x}/{y}/2/1_1.png"));
+    }
+
+    void testIemNexradFramesGeneration()
+    {
+        const QDateTime nowUtc(QDate(2026, 12, 8), QTime(15, 27, 42), QTimeZone::utc());
+        const auto frames = RadarTimelineModel::buildIemNexradFrames(nowUtc);
+        QCOMPARE(frames.size(), 11);
+        QVERIFY(frames.first().tileUrlTemplate.contains(QStringLiteral("-m50m")));
+        QVERIFY(!frames.last().tileUrlTemplate.contains(QStringLiteral("-m")));
+        QCOMPARE(frames.last().maxNativeZoom, 12);
+    }
+
+    void testOwmLayerFrames()
+    {
+        const QDateTime nowUtc(QDate(2026, 12, 8), QTime(15, 0, 0), QTimeZone::utc());
+        const auto frames = RadarTimelineModel::buildOwmLayerFrames(
+            QStringLiteral("clouds_new"), QStringLiteral("TESTKEY"), nowUtc);
+        QCOMPARE(frames.size(), 1);
+        QCOMPARE(frames.first().tileUrlTemplate,
+                 QStringLiteral("https://tile.openweathermap.org/map/clouds_new/{z}/{x}/{y}.png?appid=TESTKEY"));
+    }
+
+    void testEuropeanAndCanadianProviders()
+    {
+        const QDateTime nowUtc(QDate(2026, 12, 8), QTime(15, 35, 0), QTimeZone::utc());
+
+        const auto eumRain = RadarTimelineModel::buildEumetsatRainFrames(nowUtc);
+        QCOMPARE(eumRain.size(), 9);
+        QVERIFY(eumRain.first().tileUrlTemplate.contains(QStringLiteral("mtg_fd:h40b")));
+        QVERIFY(eumRain.first().tileUrlTemplate.contains(QStringLiteral("{bbox3857}")));
+
+        const auto eumLi = RadarTimelineModel::buildEumetsatLightningFrames(nowUtc);
+        QCOMPARE(eumLi.size(), 10);
+        QVERIFY(eumLi.first().tileUrlTemplate.contains(QStringLiteral("mtg_fd:li_afa")));
+
+        const auto dwd = RadarTimelineModel::buildDwdEuropeFrames(nowUtc);
+        QCOMPARE(dwd.size(), 6);
+        QVERIFY(dwd.first().tileUrlTemplate.contains(QStringLiteral("dwd:NCEW_EU")));
+
+        const auto ca = RadarTimelineModel::buildGeoMetCanadaFrames(nowUtc);
+        QCOMPARE(ca.size(), 8);
+        QVERIFY(ca.first().tileUrlTemplate.contains(QStringLiteral("RADAR_1KM_RRAI")));
+    }
+
+    void testAutoLocationDetection()
+    {
+        LocationInfo paris;
+        paris.name = QStringLiteral("Paris");
+        paris.countryCode = QStringLiteral("FR");
+        paris.latitude = 48.8566;
+        paris.longitude = 2.3522;
+        QCOMPARE(RadarTimelineModel::detectBestFreeSource(paris), QStringLiteral("eumetsat_rain"));
+
+        LocationInfo nyc;
+        nyc.name = QStringLiteral("New York");
+        nyc.countryCode = QStringLiteral("US");
+        nyc.latitude = 40.7143;
+        nyc.longitude = -74.0060;
+        QCOMPARE(RadarTimelineModel::detectBestFreeSource(nyc), QStringLiteral("nexrad"));
+
+        LocationInfo toronto;
+        toronto.name = QStringLiteral("Toronto");
+        toronto.countryCode = QStringLiteral("CA");
+        toronto.latitude = 43.6532;
+        toronto.longitude = -79.3832;
+        QCOMPARE(RadarTimelineModel::detectBestFreeSource(toronto), QStringLiteral("geomet_ca"));
+
+        LocationInfo tokyo;
+        tokyo.name = QStringLiteral("Tokyo");
+        tokyo.countryCode = QStringLiteral("JP");
+        tokyo.latitude = 35.6895;
+        tokyo.longitude = 139.6917;
+        QCOMPARE(RadarTimelineModel::detectBestFreeSource(tokyo), QStringLiteral("rainviewer"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestRadar)
+#include "test_radar.moc"

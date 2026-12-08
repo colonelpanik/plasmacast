@@ -1,0 +1,808 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.colonelpanik.plasmacast.core
+
+Kirigami.Page {
+    id: root
+
+    required property WeatherController controller
+
+    title: "Moving Maps & Radar"
+    padding: 0
+    leftPadding: 0
+    rightPadding: 0
+    topPadding: 0
+    bottomPadding: 0
+
+    property bool useWebMovingMap: true
+    property string activeLayer: "radar"
+    property string activeLayerKind: "radar" // "radar" | "overlay" | "weatherGrid" | "aqGrid"
+    property int forecastFrameIndex: 0
+    property bool forecastPlaying: false
+    property double forecastOpacity: 0.78
+    property var forecastTimestamps: []
+
+    property var overlayFramesList: []
+    property int overlayFrameIndex: 0
+    property bool overlayPlaying: false
+
+    readonly property bool isRadarLayer: activeLayerKind === "radar"
+    readonly property bool isOverlayLayer: activeLayerKind === "overlay"
+    readonly property bool isGridLayer: activeLayerKind === "weatherGrid" || activeLayerKind === "aqGrid"
+    readonly property var layersModel: controller ? controller.availableMapLayers : []
+
+    function selectLayer(layerId, layerKind) {
+        activeLayer = layerId
+        activeLayerKind = layerKind
+        if (layerKind !== "radar" && controller && controller.radarModel) {
+            controller.radarModel.playing = false
+        }
+        if (layerKind !== "overlay") {
+            overlayPlaying = false
+        }
+        if (layerKind !== "weatherGrid" && layerKind !== "aqGrid") {
+            forecastPlaying = false
+        }
+        if (layerKind === "overlay" && controller) {
+            overlayFramesList = controller.overlayFramesForLayer(layerId)
+            overlayFrameIndex = Math.max(0, overlayFramesList.length - 1)
+        }
+    }
+
+    function ensureActiveLayerAvailable() {
+        const list = layersModel
+        if (!list || list.length === 0) {
+            return
+        }
+        let found = false
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id === activeLayer) {
+                found = true
+                if (activeLayerKind === "overlay" && controller) {
+                    overlayFramesList = controller.overlayFramesForLayer(activeLayer)
+                    overlayFrameIndex = Math.max(0, overlayFramesList.length - 1)
+                }
+                break
+            }
+        }
+        if (!found) {
+            selectLayer("radar", "radar")
+        }
+    }
+
+    Timer {
+        id: forecastTimer
+        interval: 650
+        repeat: true
+        running: root.forecastPlaying && root.isGridLayer && root.useWebMovingMap
+        onTriggered: {
+            const total = Math.max(1, root.forecastTimestamps.length || 24)
+            root.forecastFrameIndex = (root.forecastFrameIndex + 1) % total
+        }
+    }
+
+    Timer {
+        id: overlayTimer
+        interval: 650
+        repeat: true
+        running: root.overlayPlaying && root.isOverlayLayer && root.useWebMovingMap && root.overlayFramesList.length > 1
+        onTriggered: {
+            root.overlayFrameIndex = (root.overlayFrameIndex + 1) % root.overlayFramesList.length
+        }
+    }
+
+    Timer {
+        id: overlayAutoRefresh
+        interval: 5 * 60 * 1000
+        repeat: true
+        running: true
+        onTriggered: {
+            if (root.isOverlayLayer && root.controller) {
+                root.overlayFramesList = root.controller.overlayFramesForLayer(root.activeLayer)
+                root.overlayFrameIndex = Math.max(0, root.overlayFramesList.length - 1)
+            }
+        }
+    }
+
+    Connections {
+        target: root.controller
+        function onGridDataReady(gridData) {
+            if (gridData && gridData.timestamps) {
+                root.forecastTimestamps = gridData.timestamps
+            }
+        }
+        function onAirQualityGridReady(gridData) {
+            if (gridData && gridData.timestamps) {
+                root.forecastTimestamps = gridData.timestamps
+            }
+        }
+        function onRadarSelectionChanged() {
+            root.ensureActiveLayerAvailable()
+        }
+    }
+
+    function formattedForecastTime() {
+        if (forecastTimestamps && forecastFrameIndex < forecastTimestamps.length) {
+            const raw = String(forecastTimestamps[forecastFrameIndex])
+            const parts = raw.split("T")
+            const hhmm = parts.length > 1 ? parts[1].slice(0, 5) : raw
+            return "+" + forecastFrameIndex + "h (" + hhmm + " UTC)"
+        }
+        return "+" + forecastFrameIndex + "h"
+    }
+
+    actions: [
+        Kirigami.Action {
+            text: root.useWebMovingMap ? "Switch to Native Map" : "Switch to Moving Map"
+            icon.name: root.useWebMovingMap ? "speedometer" : "globe"
+            onTriggered: {
+                root.useWebMovingMap = !root.useWebMovingMap
+                if (!root.useWebMovingMap) {
+                    root.selectLayer("radar", "radar")
+                }
+            }
+        },
+        Kirigami.Action {
+            text: "Refresh"
+            icon.name: "view-refresh"
+            onTriggered: {
+                controller.radarModel.refresh()
+                if (root.isOverlayLayer) {
+                    root.overlayFramesList = controller.overlayFramesForLayer(root.activeLayer)
+                    root.overlayFrameIndex = Math.max(0, root.overlayFramesList.length - 1)
+                }
+            }
+        }
+    ]
+
+    // Map viewport
+    Item {
+        anchors.fill: parent
+
+        WebMovingMap {
+            id: webMap
+            anchors.fill: parent
+            visible: root.useWebMovingMap && root.visible
+            controller: root.controller
+            layerMode: root.activeLayer
+            layerKind: root.activeLayerKind
+            forecastFrameIndex: root.forecastFrameIndex
+            overlayOpacity: root.forecastOpacity
+            overlayTileUrlTemplate: root.overlayFramesList && root.overlayFrameIndex >= 0 && root.overlayFrameIndex < root.overlayFramesList.length
+                ? root.overlayFramesList[root.overlayFrameIndex].tileUrlTemplate : ""
+            overlayMaxNativeZoom: root.overlayFramesList && root.overlayFrameIndex >= 0 && root.overlayFrameIndex < root.overlayFramesList.length
+                ? root.overlayFramesList[root.overlayFrameIndex].maxNativeZoom : 11
+            overlayAttribution: root.controller ? root.controller.overlayAttributionForLayer(root.activeLayer) : ""
+        }
+
+        NativeRadarMap {
+            id: nativeMap
+            anchors.fill: parent
+            visible: !root.useWebMovingMap && root.visible
+            controller: root.controller
+            topInset: layerBar.height + Kirigami.Units.largeSpacing
+        }
+
+        // Top Floating Region-Aware Scrollable Layer Strip
+        Rectangle {
+            id: layerBar
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: Kirigami.Units.largeSpacing
+            anchors.leftMargin: Kirigami.Units.largeSpacing
+            anchors.rightMargin: Kirigami.Units.largeSpacing
+            z: 20
+            radius: 12
+            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.92)
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.16)
+            height: 44
+
+            ListView {
+                id: layerStrip
+                anchors.fill: parent
+                anchors.margins: 4
+                orientation: ListView.Horizontal
+                spacing: 4
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: root.layersModel
+
+                delegate: QQC2.ToolButton {
+                    required property var modelData
+                    height: layerStrip.height
+                    text: modelData.label
+                    icon.name: modelData.icon
+                    checkable: true
+                    checked: root.activeLayer === modelData.id
+                    enabled: root.useWebMovingMap || !modelData.requiresWeb
+                    onClicked: root.selectLayer(modelData.id, modelData.kind)
+                }
+
+                // Allow vertical scroll wheel to scroll the layer chips horizontally
+                WheelHandler {
+                    onWheel: (event) => {
+                        const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                        layerStrip.contentX = Math.max(
+                            0,
+                            Math.min(Math.max(0, layerStrip.contentWidth - layerStrip.width),
+                                     layerStrip.contentX - delta * 0.6))
+                    }
+                }
+            }
+        }
+
+        // Floating Zoom Controls for WebMovingMap (anchored below top layer bar)
+        ColumnLayout {
+            visible: root.useWebMovingMap
+            anchors.top: layerBar.bottom
+            anchors.right: parent.right
+            anchors.topMargin: Kirigami.Units.smallSpacing
+            anchors.rightMargin: Kirigami.Units.largeSpacing
+            spacing: 4
+            z: 20
+
+            QQC2.ToolButton {
+                icon.name: "zoom-in"
+                display: QQC2.AbstractButton.IconOnly
+                onClicked: webMap.zoomIn()
+                background: Rectangle {
+                    radius: 6
+                    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.9)
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
+                }
+            }
+            QQC2.ToolButton {
+                icon.name: "zoom-out"
+                display: QQC2.AbstractButton.IconOnly
+                onClicked: webMap.zoomOut()
+                background: Rectangle {
+                    radius: 6
+                    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.9)
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
+                }
+            }
+            QQC2.ToolButton {
+                icon.name: "find-location"
+                display: QQC2.AbstractButton.IconOnly
+                onClicked: webMap.recenter()
+                background: Rectangle {
+                    radius: 6
+                    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.9)
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
+                }
+            }
+        }
+
+        // Dynamic Meteorological Color Legend (anchored cleanly below top layer bar)
+        Rectangle {
+            id: legendCard
+            visible: root.useWebMovingMap
+            anchors.top: layerBar.bottom
+            anchors.left: parent.left
+            anchors.topMargin: Kirigami.Units.smallSpacing
+            anchors.leftMargin: Kirigami.Units.largeSpacing
+            z: 20
+            radius: 10
+            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.92)
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.16)
+            implicitWidth: Math.max(230, legendCol.implicitWidth + 20)
+            implicitHeight: legendCol.implicitHeight + 16
+
+            readonly property bool imperial: root.controller && root.controller.settings
+                ? root.controller.settings.isImperial : false
+            readonly property bool inEumetsatDisk: root.controller && root.controller.activeLocation
+                ? (root.controller.activeLocation.latitude >= -55.0 && root.controller.activeLocation.latitude <= 72.0
+                   && root.controller.activeLocation.longitude >= -55.0 && root.controller.activeLocation.longitude <= 55.0)
+                : false
+
+            ColumnLayout {
+                id: legendCol
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 5
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    QQC2.Label {
+                        text: {
+                            switch (root.activeLayer) {
+                            case "satellite": return "IR Satellite Cloud Tops"
+                            case "lightning": return "Live Lightning"
+                            case "storms": return "Storm Cells (RDT)"
+                            case "us_alerts": return "NOAA NWS Alerts"
+                            case "fires": return "Active Wildfires (FRP)"
+                            case "wind": return "Wind Speed"
+                            case "gusts": return "Wind Gusts"
+                            case "temp": return "Temperature"
+                            case "pressure": return "Pressure & Isobars"
+                            case "clouds": return "Cloud Cover"
+                            case "precip": return "Rain Forecast"
+                            case "snow": return "Snowfall"
+                            case "humidity": return "Relative Humidity"
+                            case "uv": return "UV Index"
+                            case "aqi": return "Air Quality (Live Stations)"
+                            case "dust": return "Dust Plumes"
+                            case "pollen": return "Pollen (Europe)"
+                            default: return "Precipitation Radar"
+                            }
+                        }
+                        font.bold: true
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    }
+                    Item { Layout.fillWidth: true }
+                    QQC2.Label {
+                        text: {
+                            switch (root.activeLayer) {
+                            case "satellite": return "Cold Tops"
+                            case "lightning": return "5m Flash"
+                            case "storms": return "EU/Africa"
+                            case "us_alerts": return "Live WWA"
+                            case "fires": return "MW"
+                            case "wind":
+                            case "gusts": return legendCard.imperial ? "mph" : "km/h"
+                            case "temp": return legendCard.imperial ? "°F" : "°C"
+                            case "pressure": return "hPa (4hPa)"
+                            case "clouds":
+                            case "humidity": return "%"
+                            case "precip": return legendCard.imperial ? "in/h" : "mm/h"
+                            case "snow": return "cm/h"
+                            case "uv": return "Index"
+                            case "aqi": return "US EPA AQI"
+                            case "dust": return legendCard.inEumetsatDisk ? "MTG Dust RGB" : "MODIS AOD"
+                            case "pollen": return "grains/m³"
+                            default: return "Intensity"
+                            }
+                        }
+                        font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                        opacity: 0.7
+                    }
+                }
+
+                // Radar / Rain Forecast gradient
+                Rectangle {
+                    visible: root.activeLayer === "radar" || root.activeLayer === "precip"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#4cc9f0" }
+                        GradientStop { position: 0.28; color: "#3a86ff" }
+                        GradientStop { position: 0.58; color: "#ffbe0b" }
+                        GradientStop { position: 0.80; color: "#fb5607" }
+                        GradientStop { position: 1.0; color: "#d90429" }
+                    }
+                }
+
+                // IR Satellite gradient
+                Rectangle {
+                    visible: root.activeLayer === "satellite"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#1e293b" }
+                        GradientStop { position: 0.5; color: "#94a3b8" }
+                        GradientStop { position: 1.0; color: "#ffffff" }
+                    }
+                }
+
+                // Lightning / Storms / Wildfires / NWS Alerts gradient
+                Rectangle {
+                    visible: root.activeLayer === "lightning" || root.activeLayer === "storms"
+                             || root.activeLayer === "fires" || root.activeLayer === "us_alerts"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#fef08a" }
+                        GradientStop { position: 0.35; color: "#facc15" }
+                        GradientStop { position: 0.65; color: "#f97316" }
+                        GradientStop { position: 0.85; color: "#ef4444" }
+                        GradientStop { position: 1.0; color: "#e879f9" }
+                    }
+                }
+
+                // Wind / Gusts gradient
+                Rectangle {
+                    visible: root.activeLayer === "wind" || root.activeLayer === "gusts"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#7dd3fc" }
+                        GradientStop { position: 0.25; color: "#4ade80" }
+                        GradientStop { position: 0.50; color: "#facc15" }
+                        GradientStop { position: 0.75; color: "#fb923c" }
+                        GradientStop { position: 1.0; color: "#f472b6" }
+                    }
+                }
+
+                // Temperature gradient
+                Rectangle {
+                    visible: root.activeLayer === "temp"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#3b28b2" }
+                        GradientStop { position: 0.24; color: "#3082f5" }
+                        GradientStop { position: 0.40; color: "#2eccdb" }
+                        GradientStop { position: 0.56; color: "#3ece76" }
+                        GradientStop { position: 0.71; color: "#facc15" }
+                        GradientStop { position: 0.84; color: "#f97316" }
+                        GradientStop { position: 1.00; color: "#dc2626" }
+                    }
+                }
+
+                // Pressure gradient
+                Rectangle {
+                    visible: root.activeLayer === "pressure"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#6d28d9" }
+                        GradientStop { position: 0.28; color: "#3b82f6" }
+                        GradientStop { position: 0.52; color: "#14b8a6" }
+                        GradientStop { position: 0.72; color: "#84cc16" }
+                        GradientStop { position: 0.88; color: "#f59e0b" }
+                        GradientStop { position: 1.00; color: "#dc2626" }
+                    }
+                }
+
+                // Snowfall gradient
+                Rectangle {
+                    visible: root.activeLayer === "snow"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#bfdbfe" }
+                        GradientStop { position: 0.35; color: "#93c5fd" }
+                        GradientStop { position: 0.7; color: "#c084fc" }
+                        GradientStop { position: 1.0; color: "#e879f9" }
+                    }
+                }
+
+                // Clouds gradient
+                Rectangle {
+                    visible: root.activeLayer === "clouds"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#1e293b" }
+                        GradientStop { position: 0.35; color: "#64748b" }
+                        GradientStop { position: 0.7; color: "#cbd5e1" }
+                        GradientStop { position: 1.0; color: "#f8fafc" }
+                    }
+                }
+
+                // Humidity gradient
+                Rectangle {
+                    visible: root.activeLayer === "humidity"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#d97706" }
+                        GradientStop { position: 0.3; color: "#facc15" }
+                        GradientStop { position: 0.55; color: "#2dd4bf" }
+                        GradientStop { position: 0.8; color: "#38bdf8" }
+                        GradientStop { position: 1.0; color: "#2563eb" }
+                    }
+                }
+
+                // UV / AQI / Pollen gradient
+                Rectangle {
+                    visible: root.activeLayer === "uv" || root.activeLayer === "aqi" || root.activeLayer === "pollen"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#22c55e" }
+                        GradientStop { position: 0.3; color: "#facc15" }
+                        GradientStop { position: 0.6; color: "#f97316" }
+                        GradientStop { position: 0.82; color: "#ef4444" }
+                        GradientStop { position: 1.0; color: "#9333ea" }
+                    }
+                }
+
+                // Dust Plumes gradient (EUMETSAT MTG Dust RGB in EU/Africa, NASA MODIS AOD elsewhere)
+                Rectangle {
+                    visible: root.activeLayer === "dust" && legendCard.inEumetsatDisk
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#2563eb" }
+                        GradientStop { position: 0.35; color: "#854d0e" }
+                        GradientStop { position: 0.65; color: "#a16207" }
+                        GradientStop { position: 1.0; color: "#ec4899" }
+                    }
+                }
+                Rectangle {
+                    visible: root.activeLayer === "dust" && !legendCard.inEumetsatDisk
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#fde047" }
+                        GradientStop { position: 0.4; color: "#f59e0b" }
+                        GradientStop { position: 0.75; color: "#d97706" }
+                        GradientStop { position: 1.0; color: "#9a3412" }
+                    }
+                }
+
+                // Scale labels row
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Repeater {
+                        id: scaleRepeater
+                        model: {
+                            const imp = legendCard.imperial
+                            switch (root.activeLayer) {
+                            case "satellite": return ["Clear/Warm", "Mid Cloud", "Cold Tops"]
+                            case "lightning": return ["Isolated", "Active", "Severe", "Intense"]
+                            case "storms": return ["Growing", "Mature", "Severe"]
+                            case "us_alerts": return ["Advisory", "Watch", "Warning"]
+                            case "fires": return ["Low", "Moderate", "High", "Extreme"]
+                            case "wind": return imp ? ["0", "8", "16", "27", "40+"] : ["0", "13", "25", "43", "65+"]
+                            case "gusts": return imp ? ["0", "12", "28", "44", "62+"] : ["0", "20", "45", "70", "100+"]
+                            case "temp": return imp ? ["-4°", "23°", "59°", "75°", "108°"] : ["-20°", "-5°", "15°", "24°", "42°"]
+                            case "pressure": return ["975 L", "995", "1013", "1030", "1042 H"]
+                            case "clouds": return ["Clear", "25%", "60%", "Overcast"]
+                            case "precip": return imp ? ["0.01", "0.04", "0.16", "0.4", "0.8+"] : ["0.2", "1", "4", "10", "20+"]
+                            case "snow": return ["0.1", "0.5", "2.0", "5+"]
+                            case "humidity": return ["10% Dry", "35%", "60%", "80%", "100%"]
+                            case "uv": return ["1 Low", "3 Mod", "6 High", "8 V.Hi", "11+"]
+                            case "aqi": return ["0 Good", "50 Mod", "100 USG", "150 Unh", "200+ Haz"]
+                            case "dust": return legendCard.inEumetsatDisk
+                                ? ["Clear Sky", "Clouds", "Thin Dust", "Dust Plume"]
+                                : ["0.1 Light", "0.4 Mod", "0.7 Heavy", "1.0+ Dense"]
+                            case "pollen": return ["Low", "Mod", "High", "V.High"]
+                            default: return ["Light", "Mod", "Heavy", "Extreme"]
+                            }
+                        }
+
+                        delegate: QQC2.Label {
+                            required property int index
+                            required property string modelData
+                            Layout.fillWidth: true
+                            horizontalAlignment: index === 0 ? Text.AlignLeft
+                                : (index === scaleRepeater.count - 1 ? Text.AlignRight : Text.AlignHCenter)
+                            text: modelData
+                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                            opacity: 0.8
+                        }
+                    }
+                }
+
+                // Grid loading status integrated cleanly inside legend
+                RowLayout {
+                    visible: controller.gridLoading && root.isGridLayer
+                    Layout.fillWidth: true
+                    spacing: 6
+                    QQC2.BusyIndicator {
+                        running: visible
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                    }
+                    QQC2.Label {
+                        text: root.activeLayerKind === "aqGrid"
+                            ? "Updating Open-Meteo Air Quality grid..."
+                            : "Updating Open-Meteo forecast grid..."
+                        font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                        opacity: 0.75
+                    }
+                }
+            }
+        }
+
+        // Prominent Rate-Limit (HTTP 429) Indicator Banner
+        Kirigami.InlineMessage {
+            id: rateLimitBanner
+            visible: root.isRadarLayer && root.controller && root.controller.radarModel && root.controller.radarModel.rateLimited
+            anchors.bottom: radarBar.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottomMargin: Kirigami.Units.smallSpacing
+            width: Math.min(parent.width - 32, 680)
+            z: 25
+            type: Kirigami.MessageType.Warning
+            text: root.controller && root.controller.radarModel ? root.controller.radarModel.rateLimitMessage : ""
+            actions: [
+                Kirigami.Action {
+                    text: root.controller ? root.controller.fallbackRadarLabel : ""
+                    icon.name: "globe"
+                    visible: root.controller && root.controller.fallbackRadarSource !== ""
+                    onTriggered: root.controller.setRadarSourceForActiveCity(root.controller.fallbackRadarSource)
+                }
+            ]
+        }
+
+        // Bottom Floating Controls: Radar timeline OR Overlay timeline OR 24h Forecast timeline
+        RadarTimelineBar {
+            id: radarBar
+            visible: root.isRadarLayer
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottomMargin: Kirigami.Units.largeSpacing * 1.5
+            width: Math.min(parent.width - 32, 680)
+            z: 20
+            controller: root.controller
+        }
+
+        Rectangle {
+            visible: root.isOverlayLayer && root.useWebMovingMap
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottomMargin: Kirigami.Units.largeSpacing * 1.5
+            width: Math.min(parent.width - 32, 680)
+            implicitHeight: ovBarLayout.implicitHeight + 16
+            z: 20
+            radius: 10
+            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.92)
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.16)
+
+            ColumnLayout {
+                id: ovBarLayout
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    QQC2.ToolButton {
+                        icon.name: root.overlayPlaying ? "media-playback-pause" : "media-playback-start"
+                        enabled: root.overlayFramesList.length > 1
+                        onClicked: root.overlayPlaying = !root.overlayPlaying
+                    }
+
+                    QQC2.Slider {
+                        Layout.fillWidth: true
+                        from: 0
+                        to: Math.max(1, root.overlayFramesList.length - 1)
+                        stepSize: 1
+                        snapMode: QQC2.Slider.SnapAlways
+                        enabled: root.overlayFramesList.length > 1
+                        value: root.overlayFrameIndex
+                        onMoved: root.overlayFrameIndex = Math.round(value)
+                    }
+
+                    Rectangle {
+                        radius: 5
+                        color: Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
+                        implicitWidth: ovTsLabel.implicitWidth + 14
+                        implicitHeight: ovTsLabel.implicitHeight + 6
+
+                        QQC2.Label {
+                            id: ovTsLabel
+                            anchors.centerIn: parent
+                            text: root.overlayFramesList && root.overlayFrameIndex < root.overlayFramesList.length
+                                ? root.overlayFramesList[root.overlayFrameIndex].label : "Live"
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        }
+                    }
+
+                    QQC2.ToolButton {
+                        icon.name: "view-refresh"
+                        onClicked: {
+                            root.overlayFramesList = root.controller.overlayFramesForLayer(root.activeLayer)
+                            root.overlayFrameIndex = Math.max(0, root.overlayFramesList.length - 1)
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    QQC2.Label {
+                        text: root.controller ? root.controller.overlayAttributionForLayer(root.activeLayer) : ""
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.8
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+
+                    QQC2.Label {
+                        text: "Opacity"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.75
+                    }
+
+                    QQC2.Slider {
+                        implicitWidth: 90
+                        from: 0.25
+                        to: 1.0
+                        value: root.forecastOpacity
+                        onMoved: root.forecastOpacity = value
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            visible: root.isGridLayer && root.useWebMovingMap
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottomMargin: Kirigami.Units.largeSpacing * 1.5
+            width: Math.min(parent.width - 32, 680)
+            implicitHeight: fcBarLayout.implicitHeight + 16
+            z: 20
+            radius: 10
+            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.92)
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.16)
+
+            ColumnLayout {
+                id: fcBarLayout
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    QQC2.ToolButton {
+                        icon.name: root.forecastPlaying ? "media-playback-pause" : "media-playback-start"
+                        onClicked: root.forecastPlaying = !root.forecastPlaying
+                    }
+
+                    QQC2.Slider {
+                        Layout.fillWidth: true
+                        from: 0
+                        to: 23
+                        stepSize: 1
+                        snapMode: QQC2.Slider.SnapAlways
+                        value: root.forecastFrameIndex
+                        onMoved: root.forecastFrameIndex = Math.round(value)
+                    }
+
+                    Rectangle {
+                        radius: 5
+                        color: Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
+                        implicitWidth: fcTsLabel.implicitWidth + 14
+                        implicitHeight: fcTsLabel.implicitHeight + 6
+
+                        QQC2.Label {
+                            id: fcTsLabel
+                            anchors.centerIn: parent
+                            text: root.formattedForecastTime()
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    QQC2.Label {
+                        text: root.activeLayerKind === "aqGrid"
+                            ? "Open-Meteo CAMS 24-Hour Air Quality Forecast"
+                            : "Open-Meteo 24-Hour Atmospheric Forecast"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.8
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+
+                    QQC2.Label {
+                        text: "Opacity"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.75
+                    }
+
+                    QQC2.Slider {
+                        implicitWidth: 90
+                        from: 0.2
+                        to: 1.0
+                        value: root.forecastOpacity
+                        onMoved: root.forecastOpacity = value
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,1109 @@
+(function () {
+  "use strict";
+
+  const TILE_SIZE = 256;
+  const MAX_LAT = 85.05112878;
+  const PARTICLE_COUNT = 1600;
+
+  const container = document.getElementById("mapContainer");
+  const baseCanvas = document.getElementById("baseCanvas");
+  const heatmapCanvas = document.getElementById("heatmapCanvas");
+  const radarCanvas = document.getElementById("radarCanvas");
+  const particleCanvas = document.getElementById("particleCanvas");
+  const hudCanvas = document.getElementById("hudCanvas");
+  const attrEl = document.getElementById("attribution");
+
+  const baseCtx = baseCanvas.getContext("2d");
+  const heatCtx = heatmapCanvas.getContext("2d");
+  const radarCtx = radarCanvas.getContext("2d");
+  const partCtx = particleCanvas.getContext("2d");
+  const hudCtx = hudCanvas.getContext("2d");
+
+  const state = {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    dpr: Math.min(window.devicePixelRatio || 1, 2),
+    centerLat: 40.71427,
+    centerLon: -74.00597,
+    zoom: 6.0,
+    minZoom: 2.0,
+    maxZoom: 13.0,
+    cityLat: 40.71427,
+    cityLon: -74.00597,
+    cityName: "New York",
+    isDark: true,
+    basemapTpl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    basemapOverlayTpl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    basemapAttr: "Tiles © Esri",
+    layerMode: "radar",
+    layerKind: "radar", // "radar" | "overlay" | "weatherGrid" | "aqGrid"
+    radarTpl: "",
+    lastReadyRadarTpl: "",
+    radarMaxZoom: 7,
+    radarCooldownUntil: 0,
+    radarConsecutiveErrors: 0,
+    mapVisible: false,
+    radarOpacity: 0.72,
+    radarAttr: "",
+    overlayOpacity: 0.76,
+    forecastFrameIndex: 0,
+    gridData: null,
+    aqGridData: null,
+    dirtyBase: true,
+    dirtyRadar: true,
+    dirtyHeat: true,
+    dirtyHud: true,
+  };
+
+  let bridge = null;
+  let gridFetchTimer = null;
+  const tileCache = new Map();
+  const MAX_CACHE = 420;
+
+  function clampLat(lat) {
+    return Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
+  }
+
+  function wrapLon(lon) {
+    return ((lon + 180) % 360 + 360) % 360 - 180;
+  }
+
+  function latLonToWorld(lat, lon, zoom) {
+    const scale = TILE_SIZE * Math.pow(2, zoom);
+    const x = ((wrapLon(lon) + 180) / 360) * scale;
+    const sinLat = Math.sin((clampLat(lat) * Math.PI) / 180);
+    const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+    return { x, y };
+  }
+
+  function worldToLatLon(px, py, zoom) {
+    const scale = TILE_SIZE * Math.pow(2, zoom);
+    const lon = wrapLon((px / scale) * 360 - 180);
+    const cy = Math.max(0, Math.min(scale, py));
+    const n = Math.PI - (2 * Math.PI * cy) / scale;
+    const lat = clampLat((Math.atan(Math.sinh(n)) * 180) / Math.PI);
+    return { lat, lon };
+  }
+
+  function screenToLatLon(sx, sy) {
+    const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+    return worldToLatLon(c.x + (sx - state.width * 0.5), c.y + (sy - state.height * 0.5), state.zoom);
+  }
+
+  function latLonToScreen(lat, lon) {
+    const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+    const p = latLonToWorld(lat, lon, state.zoom);
+    return {
+      x: state.width * 0.5 + (p.x - c.x),
+      y: state.height * 0.5 + (p.y - c.y),
+    };
+  }
+
+  function snapGridStep(rawSpan, intervals) {
+    const target = rawSpan / Math.max(1, intervals);
+    const niceSteps = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 6.0, 10.0, 15.0, 20.0, 30.0, 40.0];
+    for (let i = 0; i < niceSteps.length; i++) {
+      if (niceSteps[i] >= target) {
+        return niceSteps[i];
+      }
+    }
+    return 40.0;
+  }
+
+  function getGridRequestBounds(isAq) {
+    const rows = isAq ? 7 : 8;
+    const cols = isAq ? 9 : 10;
+    const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+    const scale = TILE_SIZE * Math.pow(2, state.zoom);
+    const halfH = state.height * 0.5;
+    const tl = worldToLatLon(c.x, Math.max(0, c.y - halfH), state.zoom);
+    const br = worldToLatLon(c.x, Math.min(scale, c.y + halfH), state.zoom);
+
+    const rawLatSpan = Math.max(0.5, tl.lat - br.lat);
+    const rawLonSpan = Math.max(0.5, (state.width / scale) * 360.0);
+
+    // Choose fixed geographic degree lattice step so sample points stay locked
+    // to exact Earth coordinates as you pan (eliminates hotspot morphing/aliasing)
+    const latStep = snapGridStep(rawLatSpan * 1.25, rows - 1);
+    const lonStep = snapGridStep(rawLonSpan * 1.25, cols - 1);
+
+    let north = Math.ceil((state.centerLat + latStep * (rows - 1) * 0.5) / latStep) * latStep;
+    let south = north - latStep * (rows - 1);
+    if (north > 78.0) {
+      north = 78.0;
+      south = Math.max(-78.0, north - latStep * (rows - 1));
+    }
+    if (south < -78.0) {
+      south = -78.0;
+      north = Math.min(78.0, south + latStep * (rows - 1));
+    }
+
+    let west, east;
+    const spanLon = lonStep * (cols - 1);
+    if (spanLon >= 340.0 || rawLonSpan >= 300.0) {
+      west = -180.0;
+      east = 180.0;
+    } else {
+      west = Math.floor((state.centerLon - spanLon * 0.5) / lonStep) * lonStep;
+      east = west + spanLon;
+    }
+    return { north, south, east, west, latStep, lonStep };
+  }
+
+  function gridCoversViewport(grid, targetBounds) {
+    if (!grid || !grid.frames || grid.frames.length === 0) return false;
+    // If zoom changed to a different lattice step, refetch at new resolution
+    const curLatStep = (grid.north - grid.south) / Math.max(1, grid.rows - 1);
+    if (Math.abs(curLatStep - targetBounds.latStep) > targetBounds.latStep * 0.35) {
+      return false;
+    }
+    const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+    const scale = TILE_SIZE * Math.pow(2, state.zoom);
+    const halfH = state.height * 0.5;
+    const tl = worldToLatLon(c.x, Math.max(0, c.y - halfH), state.zoom);
+    const br = worldToLatLon(c.x, Math.min(scale, c.y + halfH), state.zoom);
+    const visNorth = Math.min(77.5, tl.lat);
+    const visSouth = Math.max(-77.5, br.lat);
+    if (visNorth > grid.north || visSouth < grid.south) return false;
+
+    const rawLonSpan = (state.width / scale) * 360.0;
+    const gridLonSpan = (typeof grid.lonSpan === "number" && grid.lonSpan > 0)
+      ? grid.lonSpan : (grid.east - grid.west);
+    if (gridLonSpan >= 359.0) return true;
+    const visWest = state.centerLon - rawLonSpan * 0.5;
+    const visEast = state.centerLon + rawLonSpan * 0.5;
+    return visWest >= grid.west && visEast <= (grid.west + gridLonSpan);
+  }
+
+  function tileToBbox3857(z, x, y) {
+    const originShift = 20037508.342789244;
+    const worldSpan = 2 * originShift;
+    const tileSpan = worldSpan / Math.pow(2, z);
+    const minX = -originShift + x * tileSpan;
+    const maxX = minX + tileSpan;
+    const maxY = originShift - y * tileSpan;
+    const minY = maxY - tileSpan;
+    return minX.toFixed(3) + "," + minY.toFixed(3) + "," + maxX.toFixed(3) + "," + maxY.toFixed(3);
+  }
+
+  function resolveTileUrl(tpl, z, x, y) {
+    const sub = String.fromCharCode(97 + ((x + y) & 3));
+    let url = tpl
+      .replace("{s}", sub)
+      .replace("{z}", String(z))
+      .replace("{x}", String(x))
+      .replace("{y}", String(y));
+    if (url.indexOf("{bbox3857}") !== -1) {
+      url = url.replace("{bbox3857}", tileToBbox3857(z, x, y));
+    }
+    return url;
+  }
+
+  function getTileImage(url, onReady, isRadar) {
+    let entry = tileCache.get(url);
+    if (entry) {
+      return entry;
+    }
+    if (isRadar && Date.now() < state.radarCooldownUntil) {
+      return { img: null, loaded: false, failed: true };
+    }
+    if (tileCache.size >= MAX_CACHE) {
+      const oldestKey = tileCache.keys().next().value;
+      tileCache.delete(oldestKey);
+    }
+    const img = new Image();
+    entry = { img, loaded: false, failed: false };
+    tileCache.set(url, entry);
+
+    img.onload = () => {
+      entry.loaded = true;
+      if (isRadar) {
+        state.radarConsecutiveErrors = 0;
+      }
+      onReady();
+    };
+    img.onerror = () => {
+      entry.failed = true;
+      if (isRadar && state.layerKind === "radar") {
+        state.radarConsecutiveErrors++;
+        if (state.radarConsecutiveErrors >= 3) {
+          state.radarCooldownUntil = Date.now() + 65000;
+          updateAttribution();
+          if (bridge && bridge.reportRadarRateLimit) {
+            bridge.reportRadarRateLimit(65);
+          }
+        }
+      }
+      setTimeout(() => {
+        if (tileCache.get(url) === entry) {
+          tileCache.delete(url);
+          if (isRadar && Date.now() >= state.radarCooldownUntil) {
+            state.radarConsecutiveErrors = 0;
+            state.dirtyRadar = true;
+            updateAttribution();
+          }
+        }
+      }, 65000);
+    };
+    img.src = url;
+    return entry;
+  }
+
+  function drawTileLayer(ctx, tpl, maxNativeZoom, opacity, clearFirst, onTileLoaded, padTiles, isRadar) {
+    if (!tpl) {
+      if (clearFirst && ctx) {
+        ctx.clearRect(0, 0, state.width, state.height);
+      }
+      return true;
+    }
+
+    const tileZ = Math.max(1, Math.min(18, Math.floor(state.zoom)));
+    const scaleFactor = Math.pow(2, state.zoom - tileZ);
+    const drawSize = TILE_SIZE * scaleFactor;
+    const numTiles = 1 << tileZ;
+
+    const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+    const left = c.x - state.width * 0.5;
+    const top = c.y - state.height * 0.5;
+    const right = c.x + state.width * 0.5;
+    const bottom = c.y + state.height * 0.5;
+
+    const pad = padTiles ? 1 : 0;
+    const minX = Math.floor(left / drawSize) - pad;
+    const maxX = Math.floor(right / drawSize) + pad;
+    const minY = Math.max(0, Math.floor(top / drawSize) - pad);
+    const maxY = Math.min(numTiles - 1, Math.floor(bottom / drawSize) + pad);
+
+    const drawList = [];
+    let allLoaded = true;
+
+    for (let ty = minY; ty <= maxY; ty++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        const wx = ((tx % numTiles) + numTiles) % numTiles;
+        const dx = Math.floor(tx * drawSize - left);
+        const dy = Math.floor(ty * drawSize - top);
+        const dw = Math.ceil(drawSize) + 1;
+        const dh = Math.ceil(drawSize) + 1;
+
+        let srcZ = tileZ;
+        let srcX = wx;
+        let srcY = ty;
+        let sx = 0, sy = 0, sw = 1, sh = 1;
+
+        if (maxNativeZoom > 0 && tileZ > maxNativeZoom) {
+          const delta = tileZ - maxNativeZoom;
+          const div = 1 << delta;
+          srcZ = maxNativeZoom;
+          srcX = wx >> delta;
+          srcY = ty >> delta;
+          sx = (wx - (srcX << delta)) / div;
+          sy = (ty - (srcY << delta)) / div;
+          sw = 1 / div;
+          sh = 1 / div;
+        }
+
+        const url = resolveTileUrl(tpl, srcZ, srcX, srcY);
+        const entry = getTileImage(url, onTileLoaded, !!isRadar);
+        if (!entry.loaded && !entry.failed) {
+          allLoaded = false;
+        }
+        drawList.push({ entry, sx, sy, sw, sh, dx, dy, dw, dh });
+      }
+    }
+
+    if (clearFirst && ctx) {
+      ctx.clearRect(0, 0, state.width, state.height);
+    }
+
+    if (drawList.length > 0 && ctx) {
+      ctx.save();
+      ctx.globalAlpha = opacity;
+      ctx.imageSmoothingEnabled = true;
+
+      for (let i = 0; i < drawList.length; i++) {
+        const t = drawList[i];
+        if (t.entry.loaded && t.entry.img.naturalWidth > 0) {
+          const iw = t.entry.img.naturalWidth;
+          const ih = t.entry.img.naturalHeight;
+          ctx.drawImage(t.entry.img, t.sx * iw, t.sy * ih, t.sw * iw, t.sh * ih, t.dx, t.dy, t.dw, t.dh);
+        }
+      }
+      ctx.restore();
+    }
+    return allLoaded;
+  }
+
+  function cubic1D(p0, p1, p2, p3, t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const val = 0.5 * (
+      (2 * p1) +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+    );
+    const lo = Math.min(p1, p2);
+    const hi = Math.max(p1, p2);
+    return Math.max(lo, Math.min(hi, val));
+  }
+
+  function sampleGrid(grid, arr, lat, lon) {
+    if (!grid || !arr || arr.length === 0) return null;
+    const rows = grid.rows;
+    const cols = grid.cols;
+    const latSpan = grid.north - grid.south;
+    if (latSpan <= 0) return null;
+
+    const lonSpan = (typeof grid.lonSpan === "number" && grid.lonSpan > 0)
+      ? grid.lonSpan
+      : ((grid.east - grid.west) > 0 ? (grid.east - grid.west) : (grid.east - grid.west + 360));
+    let dLon = ((lon - grid.west) % 360 + 360) % 360;
+    if (lonSpan >= 359.5) {
+      dLon = ((lon + 180) % 360 + 360) % 360;
+    }
+
+    const u = dLon / lonSpan;
+    const v = (grid.north - lat) / latSpan;
+    if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+
+    const fx = u * (cols - 1);
+    const fy = v * (rows - 1);
+    const c1 = Math.min(cols - 1, Math.floor(fx));
+    const r1 = Math.min(rows - 1, Math.floor(fy));
+    const tx = fx - c1;
+    const ty = fy - r1;
+
+    const clampR = (r) => Math.max(0, Math.min(rows - 1, r));
+    const clampC = (c) => Math.max(0, Math.min(cols - 1, c));
+    const at = (r, c) => arr[clampR(r) * cols + clampC(c)];
+
+    const rVals = [0, 0, 0, 0];
+    for (let j = -1; j <= 2; j++) {
+      rVals[j + 1] = cubic1D(
+        at(r1 + j, c1 - 1),
+        at(r1 + j, c1),
+        at(r1 + j, c1 + 1),
+        at(r1 + j, c1 + 2),
+        tx
+      );
+    }
+    return cubic1D(rVals[0], rVals[1], rVals[2], rVals[3], ty);
+  }
+
+  function lerpColor(stops, val) {
+    if (val <= stops[0][0]) return stops[0][1];
+    for (let i = 1; i < stops.length; i++) {
+      if (val <= stops[i][0]) {
+        const t = (val - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0]);
+        const a = stops[i - 1][1];
+        const b = stops[i][1];
+        return [
+          Math.round(a[0] + (b[0] - a[0]) * t),
+          Math.round(a[1] + (b[1] - a[1]) * t),
+          Math.round(a[2] + (b[2] - a[2]) * t),
+          Math.round(a[3] + (b[3] - a[3]) * t),
+        ];
+      }
+    }
+    return stops[stops.length - 1][1];
+  }
+
+  const TEMP_STOPS = [
+    [-20, [59, 40, 178, 195]],
+    [-5, [48, 130, 245, 190]],
+    [5, [46, 204, 219, 175]],
+    [15, [62, 206, 118, 175]],
+    [24, [250, 204, 21, 185]],
+    [32, [249, 115, 22, 195]],
+    [42, [220, 38, 38, 210]],
+  ];
+
+  const PRECIP_STOPS = [
+    [0.0, [0, 0, 0, 0]],
+    [0.15, [76, 201, 240, 100]],
+    [1.0, [58, 134, 255, 160]],
+    [4.0, [255, 190, 11, 185]],
+    [10.0, [251, 86, 7, 205]],
+    [20.0, [217, 4, 41, 220]],
+  ];
+
+  const SNOW_STOPS = [
+    [0.0, [0, 0, 0, 0]],
+    [0.05, [191, 219, 254, 110]],
+    [0.5, [147, 197, 253, 165]],
+    [2.0, [192, 132, 252, 195]],
+    [5.0, [232, 121, 249, 220]],
+  ];
+
+  const CLOUD_STOPS = [
+    [0, [200, 215, 235, 0]],
+    [25, [200, 215, 235, 50]],
+    [60, [215, 225, 240, 130]],
+    [100, [235, 240, 248, 205]],
+  ];
+
+  const WIND_BG_STOPS = [
+    [0, [14, 165, 233, 25]],
+    [6, [34, 197, 94, 70]],
+    [12, [250, 204, 21, 110]],
+    [20, [249, 115, 22, 145]],
+    [30, [236, 72, 153, 180]],
+  ];
+
+  const GUST_STOPS = [
+    [0, [14, 165, 233, 25]],
+    [20, [34, 197, 94, 110]],
+    [45, [250, 204, 21, 160]],
+    [70, [249, 115, 22, 190]],
+    [100, [236, 72, 153, 215]],
+  ];
+
+  const PRESSURE_STOPS = [
+    [975, [109, 40, 217, 195]],
+    [995, [59, 130, 246, 170]],
+    [1010, [20, 184, 166, 145]],
+    [1020, [132, 204, 22, 155]],
+    [1030, [245, 158, 11, 175]],
+    [1042, [220, 38, 38, 195]],
+  ];
+
+  const HUMIDITY_STOPS = [
+    [10, [217, 119, 6, 160]],
+    [35, [250, 204, 21, 145]],
+    [60, [45, 212, 191, 150]],
+    [80, [56, 189, 248, 175]],
+    [100, [37, 99, 235, 200]],
+  ];
+
+  const UV_STOPS = [
+    [0, [0, 0, 0, 0]],
+    [1, [34, 197, 94, 105]],
+    [3, [250, 204, 21, 155]],
+    [6, [249, 115, 22, 185]],
+    [8, [239, 68, 68, 200]],
+    [11, [168, 85, 247, 215]],
+  ];
+
+  const AQI_STOPS = [
+    [0, [34, 197, 94, 115]],
+    [20, [132, 204, 22, 140]],
+    [40, [250, 204, 21, 165]],
+    [60, [249, 115, 22, 185]],
+    [80, [239, 68, 68, 205]],
+    [100, [147, 51, 234, 220]],
+  ];
+
+  const DUST_STOPS = [
+    [0, [0, 0, 0, 0]],
+    [15, [253, 224, 71, 95]],
+    [50, [245, 158, 11, 155]],
+    [120, [217, 119, 6, 190]],
+    [250, [154, 52, 18, 215]],
+  ];
+
+  const POLLEN_STOPS = [
+    [0, [0, 0, 0, 0]],
+    [5, [134, 239, 172, 105]],
+    [25, [250, 204, 21, 155]],
+    [80, [249, 115, 22, 190]],
+    [200, [220, 38, 38, 210]],
+  ];
+
+  function drawIsobarContours(grid, pressureArr) {
+    const cell = 28;
+    const cols = Math.ceil(state.width / cell);
+    const rows = Math.ceil(state.height / cell);
+    const vals = new Float32Array((rows + 1) * (cols + 1));
+
+    let minP = 2000, maxP = 0;
+    let minPos = null, maxPos = null;
+
+    for (let r = 0; r <= rows; r++) {
+      const sy = r * cell;
+      for (let c = 0; c <= cols; c++) {
+        const sx = c * cell;
+        const ll = screenToLatLon(sx, sy);
+        const v = sampleGrid(grid, pressureArr, ll.lat, ll.lon);
+        const val = v !== null ? v : NaN;
+        vals[r * (cols + 1) + c] = val;
+        if (!Number.isNaN(val) && sx > 60 && sx < state.width - 60 && sy > 90 && sy < state.height - 90) {
+          if (val < minP) { minP = val; minPos = { x: sx, y: sy }; }
+          if (val > maxP) { maxP = val; maxPos = { x: sx, y: sy }; }
+        }
+      }
+    }
+
+    if (minP > maxP) return;
+
+    const startLevel = Math.ceil(minP / 4) * 4;
+    const endLevel = Math.floor(maxP / 4) * 4;
+
+    heatCtx.save();
+    heatCtx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+    heatCtx.lineWidth = 1.4;
+    heatCtx.font = "600 11px system-ui, sans-serif";
+
+    const interp = (a, b, lvl) => {
+      const d = b - a;
+      return Math.abs(d) < 1e-6 ? 0.5 : (lvl - a) / d;
+    };
+
+    for (let lvl = startLevel; lvl <= endLevel; lvl += 4) {
+      let labelPlaced = false;
+      heatCtx.beginPath();
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const tl = vals[r * (cols + 1) + c];
+          const tr = vals[r * (cols + 1) + c + 1];
+          const br = vals[(r + 1) * (cols + 1) + c + 1];
+          const bl = vals[(r + 1) * (cols + 1) + c];
+          if (Number.isNaN(tl) || Number.isNaN(tr) || Number.isNaN(br) || Number.isNaN(bl)) continue;
+
+          const x0 = c * cell, y0 = r * cell;
+          const pts = [];
+          if ((tl < lvl) !== (tr < lvl)) pts.push([x0 + interp(tl, tr, lvl) * cell, y0]);
+          if ((tr < lvl) !== (br < lvl)) pts.push([x0 + cell, y0 + interp(tr, br, lvl) * cell]);
+          if ((bl < lvl) !== (br < lvl)) pts.push([x0 + interp(bl, br, lvl) * cell, y0 + cell]);
+          if ((tl < lvl) !== (bl < lvl)) pts.push([x0, y0 + interp(tl, bl, lvl) * cell]);
+
+          if (pts.length >= 2) {
+            heatCtx.moveTo(pts[0][0], pts[0][1]);
+            heatCtx.lineTo(pts[1][0], pts[1][1]);
+            if (!labelPlaced && pts[0][0] > 90 && pts[0][0] < state.width - 90 && pts[0][1] > 110 && pts[0][1] < state.height - 110) {
+              labelPlaced = true;
+              const txt = String(lvl);
+              heatCtx.fillStyle = "rgba(15, 23, 42, 0.72)";
+              heatCtx.fillRect(pts[0][0] - 16, pts[0][1] - 8, 32, 15);
+              heatCtx.fillStyle = "#ffffff";
+              heatCtx.fillText(txt, pts[0][0] - 13, pts[0][1] + 3);
+            }
+          }
+        }
+      }
+      heatCtx.stroke();
+    }
+
+    // Draw H / L synoptic markers if meaningful gradient exists
+    if (maxP - minP >= 2.0) {
+      if (maxPos) {
+        heatCtx.font = "800 22px system-ui, sans-serif";
+        heatCtx.fillStyle = "#38bdf8";
+        heatCtx.strokeStyle = "rgba(15,23,42,0.85)";
+        heatCtx.lineWidth = 3;
+        heatCtx.strokeText("H", maxPos.x - 8, maxPos.y + 8);
+        heatCtx.fillText("H", maxPos.x - 8, maxPos.y + 8);
+        heatCtx.font = "600 11px system-ui, sans-serif";
+        heatCtx.fillStyle = "#e2e8f0";
+        heatCtx.fillText(Math.round(maxP) + " hPa", maxPos.x - 22, maxPos.y + 22);
+      }
+      if (minPos) {
+        heatCtx.font = "800 22px system-ui, sans-serif";
+        heatCtx.fillStyle = "#fb7185";
+        heatCtx.strokeStyle = "rgba(15,23,42,0.85)";
+        heatCtx.lineWidth = 3;
+        heatCtx.strokeText("L", minPos.x - 7, minPos.y + 8);
+        heatCtx.fillText("L", minPos.x - 7, minPos.y + 8);
+        heatCtx.font = "600 11px system-ui, sans-serif";
+        heatCtx.fillStyle = "#e2e8f0";
+        heatCtx.fillText(Math.round(minP) + " hPa", minPos.x - 22, minPos.y + 22);
+      }
+    }
+    heatCtx.restore();
+  }
+
+  function drawHeatmapLayer() {
+    heatCtx.clearRect(0, 0, state.width, state.height);
+    if (state.layerKind === "radar" || state.layerKind === "overlay") {
+      return;
+    }
+
+    const activeGrid = state.layerKind === "aqGrid" ? state.aqGridData : state.gridData;
+    if (!activeGrid || !activeGrid.frames || activeGrid.frames.length === 0) {
+      return;
+    }
+
+    const mode = state.layerMode;
+    const idx = Math.max(0, Math.min(activeGrid.frames.length - 1, state.forecastFrameIndex));
+    const frame = activeGrid.frames[idx];
+    const step = 6;
+    const gw = Math.max(1, Math.ceil(state.width / step));
+    const gh = Math.max(1, Math.ceil(state.height / step));
+
+    const off = document.createElement("canvas");
+    off.width = gw;
+    off.height = gh;
+    const octx = off.getContext("2d");
+    const imgData = octx.createImageData(gw, gh);
+    const data = imgData.data;
+
+    for (let py = 0; py < gh; py++) {
+      const sy = py * step + step * 0.5;
+      for (let px = 0; px < gw; px++) {
+        const sx = px * step + step * 0.5;
+        const ll = screenToLatLon(sx, sy);
+        let rgba = [0, 0, 0, 0];
+
+        if (mode === "temp") {
+          const val = sampleGrid(activeGrid, frame.tempC, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(TEMP_STOPS, val);
+        } else if (mode === "precip") {
+          const val = sampleGrid(activeGrid, frame.precip, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(PRECIP_STOPS, val);
+        } else if (mode === "snow") {
+          const val = sampleGrid(activeGrid, frame.snowfall, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(SNOW_STOPS, val);
+        } else if (mode === "clouds") {
+          const val = sampleGrid(activeGrid, frame.cloud, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(CLOUD_STOPS, val);
+        } else if (mode === "gusts") {
+          const val = sampleGrid(activeGrid, frame.gustKmh, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(GUST_STOPS, val);
+        } else if (mode === "pressure") {
+          const val = sampleGrid(activeGrid, frame.pressure, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(PRESSURE_STOPS, val);
+        } else if (mode === "humidity") {
+          const val = sampleGrid(activeGrid, frame.humidity, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(HUMIDITY_STOPS, val);
+        } else if (mode === "uv") {
+          const val = sampleGrid(activeGrid, frame.uv, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(UV_STOPS, val);
+        } else if (mode === "aqi") {
+          const val = sampleGrid(activeGrid, frame.aqi, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(AQI_STOPS, val);
+        } else if (mode === "dust") {
+          const val = sampleGrid(activeGrid, frame.dust, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(DUST_STOPS, val);
+        } else if (mode === "pollen") {
+          const val = sampleGrid(activeGrid, frame.pollen, ll.lat, ll.lon);
+          if (val !== null) rgba = lerpColor(POLLEN_STOPS, val);
+        } else if (mode === "wind") {
+          const u = sampleGrid(activeGrid, frame.u, ll.lat, ll.lon);
+          const v = sampleGrid(activeGrid, frame.v, ll.lat, ll.lon);
+          if (u !== null && v !== null) {
+            rgba = lerpColor(WIND_BG_STOPS, Math.hypot(u, v));
+          }
+        }
+
+        const offIdx = (py * gw + px) * 4;
+        data[offIdx] = rgba[0];
+        data[offIdx + 1] = rgba[1];
+        data[offIdx + 2] = rgba[2];
+        data[offIdx + 3] = rgba[3];
+      }
+    }
+
+    octx.putImageData(imgData, 0, 0);
+    heatCtx.save();
+    heatCtx.globalAlpha = state.overlayOpacity;
+    heatCtx.imageSmoothingEnabled = true;
+    heatCtx.drawImage(off, 0, 0, state.width, state.height);
+    heatCtx.restore();
+
+    if (mode === "pressure" && frame.pressure) {
+      drawIsobarContours(activeGrid, frame.pressure);
+    }
+  }
+
+  // Animated Wind Particle Engine
+  const particles = [];
+  function resetParticle(p) {
+    p.x = Math.random() * state.width;
+    p.y = Math.random() * state.height;
+    p.age = Math.floor(Math.random() * 80);
+    p.maxAge = 65 + Math.floor(Math.random() * 65);
+  }
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const p = { x: 0, y: 0, age: 0, maxAge: 90 };
+    resetParticle(p);
+    particles.push(p);
+  }
+
+  function stepWindParticles() {
+    if (state.layerMode !== "wind" || !state.gridData || !state.gridData.frames || state.gridData.frames.length === 0) {
+      partCtx.clearRect(0, 0, state.width, state.height);
+      return;
+    }
+
+    const idx = Math.max(0, Math.min(state.gridData.frames.length - 1, state.forecastFrameIndex));
+    const frame = state.gridData.frames[idx];
+
+    partCtx.save();
+    partCtx.globalCompositeOperation = "destination-in";
+    partCtx.fillStyle = "rgba(0, 0, 0, 0.91)";
+    partCtx.fillRect(0, 0, state.width, state.height);
+    partCtx.restore();
+
+    partCtx.lineWidth = 1.45;
+    partCtx.lineCap = "round";
+
+    const speedFactor = 0.24;
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.age++;
+      if (p.age > p.maxAge || p.x < 0 || p.x > state.width || p.y < 0 || p.y > state.height) {
+        resetParticle(p);
+        continue;
+      }
+
+      const ll = screenToLatLon(p.x, p.y);
+      const u = sampleGrid(state.gridData, frame.u, ll.lat, ll.lon);
+      const v = sampleGrid(state.gridData, frame.v, ll.lat, ll.lon);
+      if (u === null || v === null) {
+        resetParticle(p);
+        continue;
+      }
+
+      const speed = Math.hypot(u, v);
+      const nx = p.x + u * speedFactor;
+      const ny = p.y - v * speedFactor;
+
+      let strokeColor = "rgba(125, 211, 252, 0.85)";
+      if (speed > 18) strokeColor = "rgba(244, 114, 182, 0.95)";
+      else if (speed > 12) strokeColor = "rgba(251, 146, 60, 0.92)";
+      else if (speed > 7) strokeColor = "rgba(250, 204, 21, 0.9)";
+      else if (speed > 3.5) strokeColor = "rgba(74, 222, 128, 0.88)";
+
+      partCtx.strokeStyle = strokeColor;
+      partCtx.beginPath();
+      partCtx.moveTo(p.x, p.y);
+      partCtx.lineTo(nx, ny);
+      partCtx.stroke();
+
+      p.x = nx;
+      p.y = ny;
+    }
+  }
+
+  function drawHudLayer() {
+    hudCtx.clearRect(0, 0, state.width, state.height);
+    const pos = latLonToScreen(state.cityLat, state.cityLon);
+    if (pos.x < -40 || pos.x > state.width + 40 || pos.y < -40 || pos.y > state.height + 40) {
+      return;
+    }
+
+    hudCtx.beginPath();
+    hudCtx.arc(pos.x, pos.y, 11, 0, Math.PI * 2);
+    hudCtx.fillStyle = "rgba(61, 174, 233, 0.32)";
+    hudCtx.fill();
+
+    hudCtx.beginPath();
+    hudCtx.arc(pos.x, pos.y, 5.5, 0, Math.PI * 2);
+    hudCtx.fillStyle = "#3daee9";
+    hudCtx.fill();
+    hudCtx.lineWidth = 2;
+    hudCtx.strokeStyle = "#ffffff";
+    hudCtx.stroke();
+
+    if (state.cityName) {
+      hudCtx.font = "600 12px system-ui, sans-serif";
+      const tw = hudCtx.measureText(state.cityName).width;
+      const rx = pos.x + 14;
+      const ry = pos.y - 11;
+      hudCtx.fillStyle = state.isDark ? "rgba(18, 22, 31, 0.84)" : "rgba(255, 255, 255, 0.88)";
+      hudCtx.beginPath();
+      hudCtx.roundRect(rx, ry, tw + 14, 22, 6);
+      hudCtx.fill();
+      hudCtx.strokeStyle = state.isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)";
+      hudCtx.lineWidth = 1;
+      hudCtx.stroke();
+      hudCtx.fillStyle = state.isDark ? "#f3f4f6" : "#111827";
+      hudCtx.fillText(state.cityName, rx + 7, ry + 15);
+    }
+  }
+
+  function updateAttribution() {
+    const parts = [state.basemapAttr];
+    if (state.layerKind === "radar" || state.layerKind === "overlay") {
+      if (state.radarAttr) parts.push(state.radarAttr);
+      if (state.layerKind === "radar" && Date.now() < state.radarCooldownUntil) {
+        parts.push("Rate-limit cooldown (retrying in ~60s)");
+      }
+    } else if (state.layerKind === "aqGrid") {
+      parts.push("Air Quality / Dust / Pollen: Open-Meteo CAMS (CC-BY 4.0)");
+    } else {
+      parts.push("Forecast Grid: Open-Meteo (CC-BY 4.0)");
+    }
+    attrEl.textContent = parts.join(" • ");
+    attrEl.className = state.isDark ? "" : "light";
+  }
+
+  function scheduleGridFetch(immediate) {
+    if (!bridge || (state.layerKind !== "weatherGrid" && state.layerKind !== "aqGrid")) {
+      return;
+    }
+    clearTimeout(gridFetchTimer);
+    const delay = immediate ? 0 : 320;
+    gridFetchTimer = setTimeout(() => {
+      const isAq = (state.layerKind === "aqGrid");
+      const b = getGridRequestBounds(isAq);
+      const activeGrid = isAq ? state.aqGridData : state.gridData;
+      // Skip redundant fetch if existing fixed-lattice grid already covers the viewport at this zoom
+      if (!immediate && gridCoversViewport(activeGrid, b)) {
+        return;
+      }
+      if (isAq) {
+        bridge.requestAirQualityGrid(b.north, b.south, b.east, b.west);
+      } else {
+        bridge.requestGrid(b.north, b.south, b.east, b.west);
+      }
+    }, delay);
+  }
+
+  function markAllDirty() {
+    state.dirtyBase = true;
+    state.dirtyRadar = true;
+    state.dirtyHeat = true;
+    state.dirtyHud = true;
+    partCtx.clearRect(0, 0, state.width, state.height);
+  }
+
+  function resizeCanvases() {
+    state.width = window.innerWidth;
+    state.height = window.innerHeight;
+    state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const canvases = [baseCanvas, heatmapCanvas, radarCanvas, particleCanvas, hudCanvas];
+    for (const c of canvases) {
+      c.width = Math.floor(state.width * state.dpr);
+      c.height = Math.floor(state.height * state.dpr);
+      const ctx = c.getContext("2d");
+      ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    }
+    markAllDirty();
+    scheduleGridFetch(false);
+  }
+
+  function renderLoop() {
+    if (state.dirtyBase) {
+      state.dirtyBase = false;
+      baseCtx.fillStyle = state.isDark ? "#12161f" : "#dde5ee";
+      baseCtx.fillRect(0, 0, state.width, state.height);
+      drawTileLayer(baseCtx, state.basemapTpl, 16, 1.0, false, () => {
+        state.dirtyBase = true;
+      }, true, false);
+      if (state.basemapOverlayTpl) {
+        drawTileLayer(baseCtx, state.basemapOverlayTpl, 16, 0.9, false, () => {
+          state.dirtyBase = true;
+        }, true, false);
+      }
+    }
+
+    if (state.dirtyRadar) {
+      state.dirtyRadar = false;
+      const usesTileOverlay = (state.layerKind === "radar" || state.layerKind === "overlay");
+      if (state.mapVisible && usesTileOverlay && state.radarTpl) {
+        const ready = drawTileLayer(null, state.radarTpl, state.radarMaxZoom, state.radarOpacity, false, () => {
+          state.dirtyRadar = true;
+        }, false, true);
+        if (ready || !state.lastReadyRadarTpl) {
+          drawTileLayer(radarCtx, state.radarTpl, state.radarMaxZoom, state.radarOpacity, true, () => {
+            state.dirtyRadar = true;
+          }, false, true);
+          if (ready) {
+            state.lastReadyRadarTpl = state.radarTpl;
+          }
+        } else {
+          drawTileLayer(radarCtx, state.lastReadyRadarTpl, state.radarMaxZoom, state.radarOpacity, true, () => {}, false, true);
+        }
+      } else if (!state.mapVisible) {
+        // Skip fetching while hidden
+      } else {
+        radarCtx.clearRect(0, 0, state.width, state.height);
+        state.lastReadyRadarTpl = "";
+      }
+    }
+
+    if (state.dirtyHeat) {
+      state.dirtyHeat = false;
+      drawHeatmapLayer();
+    }
+
+    if (state.dirtyHud) {
+      state.dirtyHud = false;
+      drawHudLayer();
+    }
+
+    if (state.layerMode === "wind") {
+      stepWindParticles();
+    }
+
+    requestAnimationFrame(renderLoop);
+  }
+
+  // Pan / Zoom interactions
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+
+  container.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    container.classList.add("dragging");
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+    const next = worldToLatLon(c.x - dx, c.y - dy, state.zoom);
+    state.centerLat = next.lat;
+    state.centerLon = next.lon;
+    markAllDirty();
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    container.classList.remove("dragging");
+    scheduleGridFetch(false);
+  });
+
+  function zoomAround(delta, sx, sy) {
+    const nextZoom = Math.max(state.minZoom, Math.min(state.maxZoom, state.zoom + delta));
+    if (Math.abs(nextZoom - state.zoom) < 0.001) return;
+    const anchor = screenToLatLon(sx, sy);
+    state.zoom = nextZoom;
+    const newAnchor = latLonToWorld(anchor.lat, anchor.lon, state.zoom);
+    const nextCenter = worldToLatLon(
+      newAnchor.x - (sx - state.width * 0.5),
+      newAnchor.y - (sy - state.height * 0.5),
+      state.zoom
+    );
+    state.centerLat = nextCenter.lat;
+    state.centerLon = nextCenter.lon;
+    markAllDirty();
+    scheduleGridFetch(false);
+  }
+
+  container.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.65 : -0.65;
+    zoomAround(delta, e.clientX, e.clientY);
+  }, { passive: false });
+
+  container.addEventListener("dblclick", (e) => {
+    zoomAround(1.0, e.clientX, e.clientY);
+  });
+
+  window.addEventListener("resize", resizeCanvases);
+
+  function applyConfig(cfg) {
+    if (!cfg) return;
+    state.isDark = !!cfg.isDarkUi;
+    state.basemapTpl = cfg.basemapUrlTemplate || state.basemapTpl;
+    state.basemapOverlayTpl = cfg.basemapOverlayUrlTemplate || "";
+    state.basemapAttr = cfg.basemapAttribution || state.basemapAttr;
+    state.layerMode = cfg.layerMode || "radar";
+    state.layerKind = cfg.layerKind || "radar";
+    state.radarTpl = cfg.radarTileUrlTemplate || "";
+    state.radarMaxZoom = cfg.radarMaxNativeZoom || 7;
+    state.radarOpacity = cfg.radarOpacity || 0.72;
+    state.radarAttr = cfg.radarAttribution || "";
+    state.overlayOpacity = cfg.overlayOpacity || 0.76;
+    state.forecastFrameIndex = cfg.forecastFrameIndex || 0;
+    if (typeof cfg.mapVisible === "boolean") state.mapVisible = cfg.mapVisible;
+    if (typeof cfg.cityLat === "number") state.cityLat = cfg.cityLat;
+    if (typeof cfg.cityLon === "number") state.cityLon = cfg.cityLon;
+    if (typeof cfg.cityName === "string") state.cityName = cfg.cityName;
+    updateAttribution();
+    markAllDirty();
+  }
+
+  function initWebChannel() {
+    if (typeof QWebChannel === "undefined" || typeof qt === "undefined") {
+      resizeCanvases();
+      renderLoop();
+      return;
+    }
+
+    new QWebChannel(qt.webChannelTransport, (channel) => {
+      bridge = channel.objects.mapBridge;
+      state.centerLat = bridge.cityLat;
+      state.centerLon = bridge.cityLon;
+      applyConfig(bridge);
+
+      bridge.cityChanged.connect((lat, lon, name) => {
+        state.cityLat = lat;
+        state.cityLon = lon;
+        state.cityName = name;
+        state.centerLat = lat;
+        state.centerLon = lon;
+        state.gridData = null;
+        state.aqGridData = null;
+        state.lastReadyRadarTpl = "";
+        markAllDirty();
+        scheduleGridFetch(true);
+      });
+
+      bridge.visualConfigChanged.connect((cfg) => {
+        const prevMode = state.layerMode;
+        const prevKind = state.layerKind;
+        const prevAttr = state.radarAttr;
+        applyConfig(cfg || bridge);
+        if (prevMode !== state.layerMode || prevAttr !== state.radarAttr) {
+          state.lastReadyRadarTpl = "";
+          state.radarCooldownUntil = 0;
+          state.radarConsecutiveErrors = 0;
+        }
+        if (state.layerKind === "weatherGrid" && (prevKind !== "weatherGrid" || !state.gridData)) {
+          scheduleGridFetch(true);
+        } else if (state.layerKind === "aqGrid" && (prevKind !== "aqGrid" || !state.aqGridData)) {
+          scheduleGridFetch(true);
+        }
+      });
+
+      bridge.radarFrameChanged.connect((tpl, maxZ, opacity, attr) => {
+        if (state.radarAttr !== attr) {
+          state.radarCooldownUntil = 0;
+          state.radarConsecutiveErrors = 0;
+          state.lastReadyRadarTpl = "";
+        }
+        state.radarTpl = tpl;
+        state.radarMaxZoom = maxZ;
+        state.radarOpacity = opacity;
+        state.radarAttr = attr;
+        updateAttribution();
+        state.dirtyRadar = true;
+      });
+
+      bridge.forecastFrameChanged.connect((idx) => {
+        state.forecastFrameIndex = idx;
+        state.dirtyHeat = true;
+      });
+
+      bridge.gridPayloadReceived.connect((grid) => {
+        state.gridData = grid;
+        state.dirtyHeat = true;
+      });
+
+      bridge.aqGridPayloadReceived.connect((grid) => {
+        state.aqGridData = grid;
+        state.dirtyHeat = true;
+      });
+
+      bridge.zoomStepRequested.connect((delta) => {
+        zoomAround(delta, state.width * 0.5, state.height * 0.5);
+      });
+
+      bridge.recenterRequested.connect(() => {
+        state.centerLat = state.cityLat;
+        state.centerLon = state.cityLon;
+        markAllDirty();
+        scheduleGridFetch(true);
+      });
+
+      resizeCanvases();
+      if (state.layerKind === "weatherGrid" || state.layerKind === "aqGrid") {
+        scheduleGridFetch(true);
+      }
+      renderLoop();
+    });
+  }
+
+  initWebChannel();
+})();

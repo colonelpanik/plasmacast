@@ -1,0 +1,273 @@
+#include "WeatherTypes.h"
+
+#include <QtMath>
+#include <cmath>
+
+namespace PlasmaCast {
+
+QString LocationInfo::displayName() const
+{
+    QStringList parts;
+    if (!name.isEmpty()) {
+        parts << name;
+    }
+    if (!region.isEmpty() && region != name) {
+        parts << region;
+    }
+    if (!countryCode.isEmpty()) {
+        parts << countryCode;
+    } else if (!country.isEmpty()) {
+        parts << country;
+    }
+    return parts.join(QStringLiteral(", "));
+}
+
+QJsonObject LocationInfo::toJson() const
+{
+    return QJsonObject{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("name"), name},
+        {QStringLiteral("region"), region},
+        {QStringLiteral("country"), country},
+        {QStringLiteral("countryCode"), countryCode},
+        {QStringLiteral("latitude"), latitude},
+        {QStringLiteral("longitude"), longitude},
+        {QStringLiteral("timezone"), timezone},
+    };
+}
+
+LocationInfo LocationInfo::fromJson(const QJsonObject &obj)
+{
+    LocationInfo loc;
+    loc.id = obj.value(QStringLiteral("id")).toString();
+    loc.name = obj.value(QStringLiteral("name")).toString();
+    loc.region = obj.value(QStringLiteral("region")).toString();
+    loc.country = obj.value(QStringLiteral("country")).toString();
+    loc.countryCode = obj.value(QStringLiteral("countryCode")).toString();
+    loc.latitude = obj.value(QStringLiteral("latitude")).toDouble();
+    loc.longitude = obj.value(QStringLiteral("longitude")).toDouble();
+    loc.timezone = obj.value(QStringLiteral("timezone")).toString(QStringLiteral("auto"));
+    if (loc.id.isEmpty() && !loc.name.isEmpty()) {
+        loc.id = QStringLiteral("%1_%2_%3")
+                     .arg(loc.name)
+                     .arg(loc.latitude, 0, 'f', 3)
+                     .arg(loc.longitude, 0, 'f', 3);
+    }
+    return loc;
+}
+
+bool LocationInfo::operator==(const LocationInfo &other) const
+{
+    if (!id.isEmpty() && !other.id.isEmpty()) {
+        return id == other.id;
+    }
+    return name == other.name && std::abs(latitude - other.latitude) < 0.01
+        && std::abs(longitude - other.longitude) < 0.01;
+}
+
+QString WeatherUtils::wmoToDescription(int wmoCode)
+{
+    switch (wmoCode) {
+    case 0:
+        return QStringLiteral("Clear Sky");
+    case 1:
+        return QStringLiteral("Mainly Clear");
+    case 2:
+        return QStringLiteral("Partly Cloudy");
+    case 3:
+        return QStringLiteral("Overcast");
+    case 45:
+        return QStringLiteral("Fog");
+    case 48:
+        return QStringLiteral("Rime Fog");
+    case 51:
+        return QStringLiteral("Light Drizzle");
+    case 53:
+        return QStringLiteral("Moderate Drizzle");
+    case 55:
+        return QStringLiteral("Dense Drizzle");
+    case 56:
+    case 57:
+        return QStringLiteral("Freezing Drizzle");
+    case 61:
+        return QStringLiteral("Light Rain");
+    case 63:
+        return QStringLiteral("Moderate Rain");
+    case 65:
+        return QStringLiteral("Heavy Rain");
+    case 66:
+    case 67:
+        return QStringLiteral("Freezing Rain");
+    case 71:
+        return QStringLiteral("Light Snow");
+    case 73:
+        return QStringLiteral("Moderate Snow");
+    case 75:
+        return QStringLiteral("Heavy Snow");
+    case 77:
+        return QStringLiteral("Snow Grains");
+    case 80:
+        return QStringLiteral("Light Showers");
+    case 81:
+        return QStringLiteral("Moderate Showers");
+    case 82:
+        return QStringLiteral("Violent Showers");
+    case 85:
+    case 86:
+        return QStringLiteral("Snow Showers");
+    case 95:
+        return QStringLiteral("Thunderstorm");
+    case 96:
+    case 99:
+        return QStringLiteral("Thunderstorm with Hail");
+    default:
+        return QStringLiteral("Unknown");
+    }
+}
+
+QString WeatherUtils::wmoToIconName(int wmoCode, bool isDay)
+{
+    switch (wmoCode) {
+    case 0:
+        return isDay ? QStringLiteral("weather-clear") : QStringLiteral("weather-clear-night");
+    case 1:
+    case 2:
+        return isDay ? QStringLiteral("weather-few-clouds")
+                     : QStringLiteral("weather-few-clouds-night");
+    case 3:
+        return QStringLiteral("weather-many-clouds");
+    case 45:
+    case 48:
+        return QStringLiteral("weather-mist");
+    case 51:
+    case 53:
+    case 55:
+        return QStringLiteral("weather-showers-scattered");
+    case 56:
+    case 57:
+    case 66:
+    case 67:
+        return QStringLiteral("weather-freezing-rain");
+    case 61:
+    case 80:
+        return isDay ? QStringLiteral("weather-showers-scattered-day")
+                     : QStringLiteral("weather-showers-scattered-night");
+    case 63:
+    case 65:
+    case 81:
+    case 82:
+        return QStringLiteral("weather-showers");
+    case 71:
+    case 73:
+    case 77:
+    case 85:
+        return QStringLiteral("weather-snow-scattered");
+    case 75:
+    case 86:
+        return QStringLiteral("weather-snow");
+    case 95:
+        return QStringLiteral("weather-storm");
+    case 96:
+    case 99:
+        return QStringLiteral("weather-hail");
+    default:
+        return QStringLiteral("weather-none-available");
+    }
+}
+
+int WeatherUtils::owmConditionToWmo(int owmId)
+{
+    if (owmId >= 200 && owmId < 300) {
+        return (owmId >= 212) ? 99 : 95;
+    }
+    if (owmId >= 300 && owmId < 400) {
+        return (owmId <= 301) ? 51 : 53;
+    }
+    if (owmId == 511) {
+        return 66;
+    }
+    if (owmId >= 500 && owmId < 510) {
+        if (owmId == 500)
+            return 61;
+        if (owmId == 501)
+            return 63;
+        return 65;
+    }
+    if (owmId >= 520 && owmId < 600) {
+        return (owmId == 520) ? 80 : 81;
+    }
+    if (owmId >= 600 && owmId < 700) {
+        if (owmId == 600)
+            return 71;
+        if (owmId == 601)
+            return 73;
+        if (owmId == 602)
+            return 75;
+        return 85;
+    }
+    if (owmId >= 700 && owmId < 800) {
+        return 45;
+    }
+    if (owmId == 800) {
+        return 0;
+    }
+    if (owmId == 801) {
+        return 1;
+    }
+    if (owmId == 802) {
+        return 2;
+    }
+    if (owmId == 803 || owmId == 804) {
+        return 3;
+    }
+    return 0;
+}
+
+QString WeatherUtils::windCompassDirection(int degrees)
+{
+    static const QStringList dirs = {
+        QStringLiteral("N"),  QStringLiteral("NNE"), QStringLiteral("NE"), QStringLiteral("ENE"),
+        QStringLiteral("E"),  QStringLiteral("ESE"), QStringLiteral("SE"), QStringLiteral("SSE"),
+        QStringLiteral("S"),  QStringLiteral("SSW"), QStringLiteral("SW"), QStringLiteral("WSW"),
+        QStringLiteral("W"),  QStringLiteral("WNW"), QStringLiteral("NW"), QStringLiteral("NNW"),
+    };
+    const int normalized = ((degrees % 360) + 360) % 360;
+    const int idx = qRound(normalized / 22.5) % 16;
+    return dirs.at(idx);
+}
+
+double WeatherUtils::celsiusToFahrenheit(double c)
+{
+    return (c * 9.0 / 5.0) + 32.0;
+}
+
+double WeatherUtils::kmhToMph(double kmh)
+{
+    return kmh * 0.6213711922;
+}
+
+double WeatherUtils::hpaToInHg(double hpa)
+{
+    return hpa * 0.0295299831;
+}
+
+double WeatherUtils::mmToInches(double mm)
+{
+    return mm * 0.0393700787;
+}
+
+double WeatherUtils::kmToMiles(double km)
+{
+    return km * 0.6213711922;
+}
+
+double WeatherUtils::computeDewPointC(double tempC, int humidityPercent)
+{
+    const double rh = qBound(1.0, static_cast<double>(humidityPercent), 100.0);
+    constexpr double a = 17.625;
+    constexpr double b = 243.04;
+    const double alpha = std::log(rh / 100.0) + (a * tempC) / (b + tempC);
+    return (b * alpha) / (a - alpha);
+}
+
+} // namespace PlasmaCast

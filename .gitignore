@@ -1,0 +1,9 @@
+build/
+.cache/
+*.user
+*.autosave
+.vscode/
+.idea/
+*.swp
+*~
+compile_commands.json

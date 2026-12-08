@@ -1,0 +1,169 @@
+#include "GeocodingService.h"
+#include "OpenMeteoProvider.h"
+#include "OpenWeatherMapProvider.h"
+#include "WeatherTypes.h"
+
+#include <QtTest/QtTest>
+#include <cmath>
+
+using namespace PlasmaCast;
+
+class TestProviders : public QObject {
+    Q_OBJECT
+
+private Q_SLOTS:
+    void testOpenMeteoForecastParsing()
+    {
+        const QByteArray sample = R"JSON({
+            "timezone": "America/New_York",
+            "current": {
+                "time": "2026-12-08T12:00",
+                "temperature_2m": 8.5,
+                "relative_humidity_2m": 65,
+                "apparent_temperature": 6.2,
+                "is_day": 1,
+                "precipitation": 0.4,
+                "weather_code": 61,
+                "cloud_cover": 80,
+                "pressure_msl": 1016.4,
+                "wind_speed_10m": 18.0,
+                "wind_direction_10m": 270,
+                "wind_gusts_10m": 28.5
+            },
+            "hourly": {
+                "time": ["2026-12-08T12:00", "2026-12-08T13:00"],
+                "temperature_2m": [8.5, 9.1],
+                "relative_humidity_2m": [65, 62],
+                "dew_point_2m": [2.3, 2.2],
+                "precipitation_probability": [70, 50],
+                "precipitation": [0.4, 0.1],
+                "weather_code": [61, 2],
+                "cloud_cover": [80, 45],
+                "visibility": [12000, 16000],
+                "wind_speed_10m": [18.0, 15.0],
+                "wind_direction_10m": [270, 280],
+                "uv_index": [2.4, 2.8],
+                "is_day": [1, 1]
+            },
+            "daily": {
+                "time": ["2026-12-08", "2026-12-09"],
+                "weather_code": [61, 0],
+                "temperature_2m_max": [11.0, 13.5],
+                "temperature_2m_min": [4.0, 3.2],
+                "sunrise": ["2026-12-08T07:08", "2026-12-09T07:09"],
+                "sunset": ["2026-12-08T16:29", "2026-12-09T16:29"],
+                "uv_index_max": [2.8, 3.1],
+                "precipitation_sum": [3.2, 0.0],
+                "precipitation_probability_max": [75, 10],
+                "wind_speed_10m_max": [24.0, 14.0]
+            }
+        })JSON";
+
+        WeatherBundle bundle;
+        QString err;
+        QVERIFY2(OpenMeteoProvider::parseForecastJson(sample, bundle, err), qPrintable(err));
+        QVERIFY(bundle.current.valid);
+        QCOMPARE(bundle.current.temperatureC, 8.5);
+        QCOMPARE(bundle.current.humidity, 65);
+        QCOMPARE(bundle.current.wmoCode, 61);
+        QCOMPARE(bundle.current.conditionText, QStringLiteral("Light Rain"));
+        QCOMPARE(bundle.current.uvIndex, 2.4);
+        QCOMPARE(bundle.current.visibilityKm, 12.0);
+        QCOMPARE(bundle.hourly.size(), 2);
+        QCOMPARE(bundle.daily.size(), 2);
+        QCOMPARE(bundle.daily.first().tempMaxC, 11.0);
+    }
+
+    void testOpenMeteoGridParsingAndWindVector()
+    {
+        // 2x2 grid, wind from West (270 deg) at 36 km/h (= 10 m/s) -> flows East (+u = +10, v = 0)
+        const QByteArray sample = R"JSON([
+            {"hourly":{"time":["2026-12-08T12:00"],"temperature_2m":[10.0],"wind_speed_10m":[36.0],"wind_direction_10m":[270],"cloud_cover":[20],"precipitation":[0.0]}},
+            {"hourly":{"time":["2026-12-08T12:00"],"temperature_2m":[12.0],"wind_speed_10m":[36.0],"wind_direction_10m":[270],"cloud_cover":[40],"precipitation":[0.5]}},
+            {"hourly":{"time":["2026-12-08T12:00"],"temperature_2m":[14.0],"wind_speed_10m":[36.0],"wind_direction_10m":[180],"cloud_cover":[60],"precipitation":[1.0]}},
+            {"hourly":{"time":["2026-12-08T12:00"],"temperature_2m":[16.0],"wind_speed_10m":[36.0],"wind_direction_10m":[180],"cloud_cover":[80],"precipitation":[2.0]}}
+        ])JSON";
+
+        QVariantMap grid;
+        QString err;
+        QVERIFY2(OpenMeteoProvider::parseGridJson(sample, 45.0, 35.0, -70.0, -80.0, 2, 2, grid, err),
+                 qPrintable(err));
+        QCOMPARE(grid.value(QStringLiteral("rows")).toInt(), 2);
+        QCOMPARE(grid.value(QStringLiteral("cols")).toInt(), 2);
+
+        const QVariantList frames = grid.value(QStringLiteral("frames")).toList();
+        QCOMPARE(frames.size(), 1);
+        const QVariantMap f0 = frames.first().toMap();
+        const QVariantList u = f0.value(QStringLiteral("u")).toList();
+        const QVariantList v = f0.value(QStringLiteral("v")).toList();
+        QCOMPARE(u.size(), 4);
+        // Point 0: from West (270 deg) -> +10 m/s eastward, ~0 northward
+        QVERIFY(std::abs(u.at(0).toDouble() - 10.0) < 1e-4);
+        QVERIFY(std::abs(v.at(0).toDouble()) < 1e-4);
+        // Point 2: from South (180 deg) -> ~0 eastward, +10 m/s northward
+        QVERIFY(std::abs(u.at(2).toDouble()) < 1e-4);
+        QVERIFY(std::abs(v.at(2).toDouble() - 10.0) < 1e-4);
+    }
+
+    void testOpenWeatherMapParsing()
+    {
+        const QByteArray curSample = R"JSON({
+            "weather": [{"id": 501, "description": "moderate rain", "icon": "10d"}],
+            "main": {"temp": 14.2, "feels_like": 13.5, "pressure": 1009, "humidity": 82},
+            "visibility": 8000,
+            "wind": {"speed": 5.0, "deg": 180, "gust": 8.0},
+            "clouds": {"all": 90},
+            "rain": {"1h": 2.3},
+            "sys": {"sunrise": 1765190000, "sunset": 1765224000}
+        })JSON";
+
+        CurrentWeather cw;
+        QDateTime sr, ss;
+        QString err;
+        QVERIFY2(OpenWeatherMapProvider::parseCurrentJson(curSample, cw, &sr, &ss, err),
+                 qPrintable(err));
+        QVERIFY(cw.valid);
+        QCOMPARE(cw.wmoCode, 63);
+        QCOMPARE(cw.windSpeedKmh, 18.0);
+        QCOMPARE(cw.conditionText, QStringLiteral("Moderate rain"));
+        QVERIFY(sr.isValid());
+        QVERIFY(ss.isValid());
+    }
+
+    void testGeocodingParsing()
+    {
+        const QByteArray sample = R"JSON({
+            "results": [
+                {
+                    "id": 2643743,
+                    "name": "London",
+                    "admin1": "England",
+                    "country": "United Kingdom",
+                    "country_code": "GB",
+                    "latitude": 51.50853,
+                    "longitude": -0.12574,
+                    "timezone": "Europe/London"
+                }
+            ]
+        })JSON";
+
+        QString err;
+        const auto results = GeocodingService::parseOpenMeteoGeocodingJson(sample, &err);
+        QVERIFY(err.isEmpty());
+        QCOMPARE(results.size(), 1);
+        QCOMPARE(results.first().name, QStringLiteral("London"));
+        QCOMPARE(results.first().displayName(), QStringLiteral("London, England, GB"));
+    }
+
+    void testWeatherUtilsUnits()
+    {
+        QVERIFY(std::abs(WeatherUtils::celsiusToFahrenheit(0.0) - 32.0) < 1e-6);
+        QVERIFY(std::abs(WeatherUtils::celsiusToFahrenheit(100.0) - 212.0) < 1e-6);
+        QCOMPARE(WeatherUtils::windCompassDirection(0), QStringLiteral("N"));
+        QCOMPARE(WeatherUtils::windCompassDirection(90), QStringLiteral("E"));
+        QCOMPARE(WeatherUtils::windCompassDirection(225), QStringLiteral("SW"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestProviders)
+#include "test_providers.moc"

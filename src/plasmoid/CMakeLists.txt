@@ -1,0 +1,1 @@
+plasma_install_package(package org.colonelpanik.plasmacast)

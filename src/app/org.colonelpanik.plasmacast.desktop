@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=PlasmaCast
+GenericName=Weather Forecast & Moving Radar
+Comment=KDE 6 Plasma weather dashboard with animated radar and moving wind/forecast maps
+Exec=plasmacast
+Icon=weather-few-clouds
+Terminal=false
+Categories=Qt;KDE;Utility;Geography;
+Keywords=weather;radar;forecast;wind;map;temperature;plasma;
+StartupNotify=true
+SingleMainWindow=true
