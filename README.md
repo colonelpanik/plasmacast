@@ -33,7 +33,7 @@
 sudo apt install build-essential cmake ninja-build extra-cmake-modules gettext \
   qt6-base-dev qt6-declarative-dev qt6-webengine-dev qt6-webchannel-dev \
   libkf6coreaddons-dev libkf6config-dev libkf6i18n-dev libkf6iconthemes-dev \
-  libkf6kirigami-dev libkf6wallet-dev libkf6dbusaddons-dev libkf6package-dev \
+  libkirigami-dev libkf6wallet-dev libkf6dbusaddons-dev libkf6package-dev \
   libplasma-dev qml6-module-org-kde-quickcharts qml6-module-qtwebengine \
   qml6-module-qtwebchannel
 ```
