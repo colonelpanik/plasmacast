@@ -44,7 +44,7 @@ Kirigami.ApplicationWindow {
         function onNavigateRequested(page, layer) {
             root.navigateTo(page)
             if (layer && layer !== "") {
-                mapsPage.selectLayerById(layer)
+                mapsPage.selectLayerById(layer, false)
             }
         }
     }
@@ -52,7 +52,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         navigateTo(appNavBridge ? appNavBridge.initialPage : "dashboard")
         if (appNavBridge && appNavBridge.initialLayer !== "") {
-            mapsPage.selectLayerById(appNavBridge.initialLayer)
+            mapsPage.selectLayerById(appNavBridge.initialLayer, false)
         }
     }
 

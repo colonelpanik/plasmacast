@@ -21,8 +21,10 @@ Kirigami.Page {
     property string activeLayerKind: "radar" // "radar" | "overlay" | "weatherGrid" | "aqGrid"
     property int forecastFrameIndex: 0
     property bool forecastPlaying: false
-    property double forecastOpacity: 0.78
+    property double forecastOpacity: controller && controller.settings ? controller.settings.lastMapOpacity : 0.76
+    property double playbackSpeedMultiplier: 1.0 // 0.5 | 1.0 | 2.0
     property var forecastTimestamps: []
+    property bool restoredSavedLayer: false
 
     property var overlayFramesList: []
     property int overlayFrameIndex: 0
@@ -33,12 +35,39 @@ Kirigami.Page {
     readonly property bool isGridLayer: activeLayerKind === "weatherGrid" || activeLayerKind === "aqGrid"
     readonly property var layersModel: controller ? controller.availableMapLayers : []
 
-    function selectLayerById(layerId) {
+    function playbackSpeedLabel() {
+        if (playbackSpeedMultiplier <= 0.6) return "0.5×"
+        if (playbackSpeedMultiplier >= 1.8) return "2×"
+        return "1×"
+    }
+
+    function cyclePlaybackSpeed() {
+        if (playbackSpeedMultiplier <= 0.6) {
+            playbackSpeedMultiplier = 1.0
+        } else if (playbackSpeedMultiplier >= 1.8) {
+            playbackSpeedMultiplier = 0.5
+        } else {
+            playbackSpeedMultiplier = 2.0
+        }
+    }
+
+    function scrollActiveLayerIntoView() {
+        const list = layersModel
+        if (!list) return
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id === activeLayer) {
+                layerStrip.positionViewAtIndex(i, ListView.Contain)
+                return
+            }
+        }
+    }
+
+    function selectLayerById(layerId, persistChoice) {
         const list = layersModel
         if (!list) return
         for (let i = 0; i < list.length; ++i) {
             if (list[i].id === layerId) {
-                selectLayer(list[i].id, list[i].kind)
+                selectLayer(list[i].id, list[i].kind, persistChoice !== false)
                 return
             }
         }
@@ -50,9 +79,13 @@ Kirigami.Page {
             || layerId === "gusts" || layerId === "uv"
     }
 
-    function selectLayer(layerId, layerKind) {
+    function selectLayer(layerId, layerKind, persistChoice) {
+        restoredSavedLayer = true
         activeLayer = layerId
         activeLayerKind = layerKind
+        if (persistChoice !== false && controller && controller.settings) {
+            controller.settings.lastMapLayer = layerId
+        }
         if (layerKind !== "radar" && controller && controller.radarModel) {
             controller.radarModel.playing = false
         }
@@ -65,6 +98,19 @@ Kirigami.Page {
         if (layerKind === "overlay" && controller) {
             overlayFramesList = controller.overlayFramesForLayer(layerId)
             overlayFrameIndex = isForecastOverlay(layerId) ? 0 : Math.max(0, overlayFramesList.length - 1)
+        }
+        scrollActiveLayerIntoView()
+    }
+
+    Component.onCompleted: {
+        if (controller && controller.settings) {
+            forecastOpacity = controller.settings.lastMapOpacity
+            if (controller.radarModel) {
+                controller.radarModel.opacity = controller.settings.lastMapOpacity
+            }
+            if (!restoredSavedLayer && controller.settings.lastMapLayer && controller.settings.lastMapLayer !== "radar") {
+                selectLayerById(controller.settings.lastMapLayer, false)
+            }
         }
     }
 
@@ -91,7 +137,7 @@ Kirigami.Page {
 
     Timer {
         id: forecastTimer
-        interval: 650
+        interval: Math.round(650 / root.playbackSpeedMultiplier)
         repeat: true
         running: root.forecastPlaying && root.isGridLayer && root.useWebMovingMap
         onTriggered: {
@@ -102,7 +148,7 @@ Kirigami.Page {
 
     Timer {
         id: overlayTimer
-        interval: 650
+        interval: Math.round(650 / root.playbackSpeedMultiplier)
         repeat: true
         running: root.overlayPlaying && root.isOverlayLayer && root.useWebMovingMap && root.overlayFramesList.length > 1
         onTriggered: {
@@ -207,7 +253,7 @@ Kirigami.Page {
             topInset: layerBar.height + Kirigami.Units.largeSpacing
         }
 
-        // Top Floating Region-Aware Scrollable Layer Strip
+        // Top Floating Region-Aware Scrollable Layer Strip with < / > scroll cues
         Rectangle {
             id: layerBar
             anchors.top: parent.top
@@ -222,36 +268,81 @@ Kirigami.Page {
             border.color: Qt.alpha(Kirigami.Theme.textColor, 0.16)
             height: 44
 
-            ListView {
-                id: layerStrip
+            RowLayout {
                 anchors.fill: parent
                 anchors.margins: 4
-                orientation: ListView.Horizontal
-                spacing: 4
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: root.layersModel
+                spacing: 2
 
-                delegate: QQC2.ToolButton {
-                    required property var modelData
-                    height: layerStrip.height
-                    text: modelData.label
-                    icon.name: modelData.icon
-                    checkable: true
-                    checked: root.activeLayer === modelData.id
-                    enabled: root.useWebMovingMap || !modelData.requiresWeb
-                    onClicked: root.selectLayer(modelData.id, modelData.kind)
+                QQC2.ToolButton {
+                    id: scrollLeftBtn
+                    visible: layerStrip.contentX > 2
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 28
+                    icon.name: "go-previous"
+                    display: QQC2.AbstractButton.IconOnly
+                    onClicked: layerStrip.scrollBy(-220)
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: "Scroll layers left"
                 }
 
-                // Allow vertical scroll wheel to scroll the layer chips horizontally
-                WheelHandler {
-                    onWheel: (event) => {
-                        const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
-                        layerStrip.contentX = Math.max(
-                            0,
-                            Math.min(Math.max(0, layerStrip.contentWidth - layerStrip.width),
-                                     layerStrip.contentX - delta * 0.6))
+                ListView {
+                    id: layerStrip
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    orientation: ListView.Horizontal
+                    spacing: 4
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: root.layersModel
+
+                    function scrollBy(dx) {
+                        const maxScroll = Math.max(0, contentWidth - width)
+                        scrollAnim.to = Math.max(0, Math.min(maxScroll, contentX + dx))
+                        scrollAnim.restart()
                     }
+
+                    NumberAnimation {
+                        id: scrollAnim
+                        target: layerStrip
+                        property: "contentX"
+                        duration: 180
+                        easing.type: Easing.OutCubic
+                    }
+
+                    delegate: QQC2.ToolButton {
+                        required property var modelData
+                        height: layerStrip.height
+                        text: modelData.label
+                        icon.name: modelData.icon
+                        checkable: true
+                        checked: root.activeLayer === modelData.id
+                        enabled: root.useWebMovingMap || !modelData.requiresWeb
+                        onClicked: root.selectLayer(modelData.id, modelData.kind, true)
+                    }
+
+                    // Allow vertical scroll wheel to scroll the layer chips horizontally
+                    WheelHandler {
+                        onWheel: (event) => {
+                            const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                            layerStrip.contentX = Math.max(
+                                0,
+                                Math.min(Math.max(0, layerStrip.contentWidth - layerStrip.width),
+                                         layerStrip.contentX - delta * 0.6))
+                        }
+                    }
+                }
+
+                QQC2.ToolButton {
+                    id: scrollRightBtn
+                    visible: layerStrip.contentWidth > layerStrip.width + 2
+                             && layerStrip.contentX < layerStrip.contentWidth - layerStrip.width - 2
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 28
+                    icon.name: "go-next"
+                    display: QQC2.AbstractButton.IconOnly
+                    onClicked: layerStrip.scrollBy(220)
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.text: "More map layers"
                 }
             }
         }
@@ -267,33 +358,66 @@ Kirigami.Page {
             z: 20
 
             QQC2.ToolButton {
-                icon.name: "zoom-in"
-                display: QQC2.AbstractButton.IconOnly
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                padding: 0
                 onClicked: webMap.zoomIn()
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Zoom in"
+                contentItem: QQC2.Label {
+                    text: "+"
+                    font.bold: true
+                    font.pixelSize: 18
+                    color: Kirigami.Theme.textColor
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
                 background: Rectangle {
-                    radius: 6
-                    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.9)
-                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
+                    radius: 7
+                    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.92)
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.22)
                 }
             }
             QQC2.ToolButton {
-                icon.name: "zoom-out"
-                display: QQC2.AbstractButton.IconOnly
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                padding: 0
                 onClicked: webMap.zoomOut()
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Zoom out"
+                contentItem: QQC2.Label {
+                    text: "−"
+                    font.bold: true
+                    font.pixelSize: 18
+                    color: Kirigami.Theme.textColor
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
                 background: Rectangle {
-                    radius: 6
-                    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.9)
-                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
+                    radius: 7
+                    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.92)
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.22)
                 }
             }
             QQC2.ToolButton {
-                icon.name: "find-location"
-                display: QQC2.AbstractButton.IconOnly
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                padding: 0
                 onClicked: webMap.recenter()
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Center on active city"
+                contentItem: Item {
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        source: "mark-location"
+                        implicitWidth: 18
+                        implicitHeight: 18
+                    }
+                }
                 background: Rectangle {
-                    radius: 6
-                    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.9)
-                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
+                    radius: 7
+                    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.92)
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.22)
                 }
             }
         }
@@ -993,12 +1117,48 @@ Kirigami.Page {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 4
+
+                    QQC2.ToolButton {
+                        icon.name: "media-skip-backward"
+                        enabled: root.overlayFramesList.length > 1
+                        onClicked: {
+                            root.overlayPlaying = false
+                            const n = root.overlayFramesList.length
+                            if (n > 1) root.overlayFrameIndex = (root.overlayFrameIndex - 1 + n) % n
+                        }
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Previous frame"
+                    }
 
                     QQC2.ToolButton {
                         icon.name: root.overlayPlaying ? "media-playback-pause" : "media-playback-start"
                         enabled: root.overlayFramesList.length > 1
                         onClicked: root.overlayPlaying = !root.overlayPlaying
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: root.overlayPlaying ? "Pause animation" : "Play animation"
+                    }
+
+                    QQC2.ToolButton {
+                        icon.name: "media-skip-forward"
+                        enabled: root.overlayFramesList.length > 1
+                        onClicked: {
+                            root.overlayPlaying = false
+                            const n = root.overlayFramesList.length
+                            if (n > 1) root.overlayFrameIndex = (root.overlayFrameIndex + 1) % n
+                        }
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Next frame"
+                    }
+
+                    QQC2.ToolButton {
+                        text: root.playbackSpeedLabel()
+                        enabled: root.overlayFramesList.length > 1
+                        font.bold: true
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        onClicked: root.cyclePlaybackSpeed()
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Cycle playback speed (0.5× / 1× / 2×)"
                     }
 
                     QQC2.Slider {
@@ -1035,6 +1195,8 @@ Kirigami.Page {
                             root.overlayFrameIndex = root.isForecastOverlay(root.activeLayer)
                                 ? 0 : Math.max(0, root.overlayFramesList.length - 1)
                         }
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Refresh frames"
                     }
                 }
 
@@ -1043,7 +1205,12 @@ Kirigami.Page {
                     spacing: 10
 
                     QQC2.Label {
-                        text: root.controller ? root.controller.overlayAttributionForLayer(root.activeLayer) : ""
+                        text: {
+                            if (!root.controller) return ""
+                            const src = root.controller.overlayAttributionForLayer(root.activeLayer)
+                            const base = root.controller.basemapAttribution(webMap.isDarkUi)
+                            return src ? (src + " • " + base) : base
+                        }
                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                         opacity: 0.8
                         elide: Text.ElideRight
@@ -1061,7 +1228,12 @@ Kirigami.Page {
                         from: 0.25
                         to: 1.0
                         value: root.forecastOpacity
-                        onMoved: root.forecastOpacity = value
+                        onMoved: {
+                            root.forecastOpacity = value
+                            if (root.controller && root.controller.settings) {
+                                root.controller.settings.lastMapOpacity = value
+                            }
+                        }
                     }
                 }
             }
@@ -1087,11 +1259,44 @@ Kirigami.Page {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 4
+
+                    QQC2.ToolButton {
+                        icon.name: "media-skip-backward"
+                        onClicked: {
+                            root.forecastPlaying = false
+                            const total = Math.max(1, root.forecastTimestamps.length || 24)
+                            root.forecastFrameIndex = (root.forecastFrameIndex - 1 + total) % total
+                        }
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Previous hour"
+                    }
 
                     QQC2.ToolButton {
                         icon.name: root.forecastPlaying ? "media-playback-pause" : "media-playback-start"
                         onClicked: root.forecastPlaying = !root.forecastPlaying
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: root.forecastPlaying ? "Pause forecast loop" : "Play forecast loop"
+                    }
+
+                    QQC2.ToolButton {
+                        icon.name: "media-skip-forward"
+                        onClicked: {
+                            root.forecastPlaying = false
+                            const total = Math.max(1, root.forecastTimestamps.length || 24)
+                            root.forecastFrameIndex = (root.forecastFrameIndex + 1) % total
+                        }
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Next hour"
+                    }
+
+                    QQC2.ToolButton {
+                        text: root.playbackSpeedLabel()
+                        font.bold: true
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        onClicked: root.cyclePlaybackSpeed()
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Cycle playback speed (0.5× / 1× / 2×)"
                     }
 
                     QQC2.Slider {
@@ -1125,9 +1330,13 @@ Kirigami.Page {
                     spacing: 10
 
                     QQC2.Label {
-                        text: root.activeLayerKind === "aqGrid"
-                            ? "Open-Meteo CAMS 24-Hour Air Quality Forecast"
-                            : "Open-Meteo 24-Hour Atmospheric Forecast"
+                        text: {
+                            const src = root.activeLayerKind === "aqGrid"
+                                ? "Open-Meteo CAMS 24-Hour Air Quality Forecast"
+                                : "Open-Meteo 24-Hour Atmospheric Forecast"
+                            const base = root.controller ? root.controller.basemapAttribution(webMap.isDarkUi) : ""
+                            return base ? (src + " • " + base) : src
+                        }
                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                         opacity: 0.8
                         elide: Text.ElideRight
@@ -1145,7 +1354,12 @@ Kirigami.Page {
                         from: 0.2
                         to: 1.0
                         value: root.forecastOpacity
-                        onMoved: root.forecastOpacity = value
+                        onMoved: {
+                            root.forecastOpacity = value
+                            if (root.controller && root.controller.settings) {
+                                root.controller.settings.lastMapOpacity = value
+                            }
+                        }
                     }
                 }
             }

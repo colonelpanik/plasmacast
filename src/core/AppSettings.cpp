@@ -37,6 +37,9 @@ void AppSettings::loadFromConfig()
     m_owmMapLayer = general.readEntry(QStringLiteral("owmMapLayer"),
                                       QStringLiteral("precipitation_new"));
     m_mapTheme = general.readEntry(QStringLiteral("mapTheme"), QStringLiteral("auto"));
+    m_lastMapZoom = std::clamp(general.readEntry(QStringLiteral("lastMapZoom"), 6.0), 2.0, 13.0);
+    m_lastMapOpacity = std::clamp(general.readEntry(QStringLiteral("lastMapOpacity"), 0.76), 0.2, 1.0);
+    m_lastMapLayer = general.readEntry(QStringLiteral("lastMapLayer"), QStringLiteral("radar"));
 
     m_locationRadarOverrides.clear();
     const QString overridesJson = general.readEntry(QStringLiteral("locationRadarOverridesJson"),
@@ -106,6 +109,9 @@ void AppSettings::saveSettings()
     general.writeEntry(QStringLiteral("radarSource"), m_radarSource);
     general.writeEntry(QStringLiteral("owmMapLayer"), m_owmMapLayer);
     general.writeEntry(QStringLiteral("mapTheme"), m_mapTheme);
+    general.writeEntry(QStringLiteral("lastMapZoom"), m_lastMapZoom);
+    general.writeEntry(QStringLiteral("lastMapOpacity"), m_lastMapOpacity);
+    general.writeEntry(QStringLiteral("lastMapLayer"), m_lastMapLayer);
     QJsonObject ovObj;
     for (auto it = m_locationRadarOverrides.constBegin(); it != m_locationRadarOverrides.constEnd(); ++it) {
         ovObj.insert(it.key(), it.value());
@@ -191,6 +197,39 @@ void AppSettings::setMapTheme(const QString &theme)
     m_mapTheme = theme;
     saveSettings();
     Q_EMIT settingsChanged();
+}
+
+void AppSettings::setLastMapZoom(double zoom)
+{
+    const double clamped = std::clamp(zoom, 2.0, 13.0);
+    if (qAbs(m_lastMapZoom - clamped) < 0.01) {
+        return;
+    }
+    m_lastMapZoom = clamped;
+    saveSettings();
+    Q_EMIT mapStateChanged();
+}
+
+void AppSettings::setLastMapOpacity(double opacity)
+{
+    const double clamped = std::clamp(opacity, 0.2, 1.0);
+    if (qAbs(m_lastMapOpacity - clamped) < 0.005) {
+        return;
+    }
+    m_lastMapOpacity = clamped;
+    saveSettings();
+    Q_EMIT mapStateChanged();
+}
+
+void AppSettings::setLastMapLayer(const QString &layer)
+{
+    const QString trimmed = layer.trimmed();
+    if (trimmed.isEmpty() || m_lastMapLayer == trimmed) {
+        return;
+    }
+    m_lastMapLayer = trimmed;
+    saveSettings();
+    Q_EMIT mapStateChanged();
 }
 
 LocationInfo AppSettings::activeLocation() const

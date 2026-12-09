@@ -81,6 +81,7 @@ Item {
         property double radarOpacity: root.currentTileOpacity()
         property string radarAttribution: root.currentTileAttribution()
         property double overlayOpacity: root.overlayOpacity
+        property double initialZoom: root.controller && root.controller.settings ? root.controller.settings.lastMapZoom : 6.0
         property int forecastFrameIndex: root.forecastFrameIndex
         property bool mapVisible: root.visible
         property var animationFrames: root.animationFrames
@@ -123,6 +124,12 @@ Item {
             root.framesTotalCount = safeTotal
             root.framesLoadedCount = safeLoaded
             root.framesRemainingCount = Math.max(0, safeTotal - safeLoaded)
+        }
+
+        function reportZoomChanged(zoomLevel) {
+            if (root.controller && root.controller.settings) {
+                root.controller.settings.lastMapZoom = zoomLevel
+            }
         }
     }
 

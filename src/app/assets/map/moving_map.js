@@ -19,6 +19,10 @@
   const partCtx = particleCanvas.getContext("2d");
   const hudCtx = hudCanvas.getContext("2d");
 
+  // Reusable offscreen canvas for seamless translucent tile compositing (zero 1px seams)
+  const tileScratchCanvas = document.createElement("canvas");
+  const tileScratchCtx = tileScratchCanvas.getContext("2d");
+
   const state = {
     width: window.innerWidth,
     height: window.innerHeight,
@@ -64,6 +68,7 @@
   let bridge = null;
   let gridFetchTimer = null;
   let progressTimer = null;
+  let zoomSaveTimer = null;
   const tileCache = new Map();
   const MAX_CACHE = 900;
 
@@ -273,23 +278,36 @@
   }
 
   function getVisibleTileCoords(maxNativeZoom) {
-    const z = Math.max(2, Math.min(maxNativeZoom, Math.round(state.zoom)));
-    const tileScale = Math.pow(2, state.zoom - z);
-    const tileDrawSize = TILE_SIZE * tileScale;
+    const tileZ = Math.max(1, Math.min(18, Math.floor(state.zoom)));
+    const scaleFactor = Math.pow(2, state.zoom - tileZ);
+    const drawSize = TILE_SIZE * scaleFactor;
+    const numTiles = 1 << tileZ;
     const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
-    const topLeftX = c.x - state.width * 0.5;
-    const topLeftY = c.y - state.height * 0.5;
-    const minTx = Math.floor(topLeftX / tileDrawSize);
-    const maxTx = Math.floor((topLeftX + state.width) / tileDrawSize);
-    const minTy = Math.floor(topLeftY / tileDrawSize);
-    const maxTy = Math.floor((topLeftY + state.height) / tileDrawSize);
-    const count = 1 << z;
+    const left = c.x - state.width * 0.5;
+    const top = c.y - state.height * 0.5;
+    const right = c.x + state.width * 0.5;
+    const bottom = c.y + state.height * 0.5;
+    const minX = Math.floor(left / drawSize);
+    const maxX = Math.floor(right / drawSize);
+    const minY = Math.max(0, Math.floor(top / drawSize));
+    const maxY = Math.min(numTiles - 1, Math.floor(bottom / drawSize));
+    const seen = new Set();
     const coords = [];
-    for (let ty = minTy; ty <= maxTy; ty++) {
-      if (ty < 0 || ty >= count) continue;
-      for (let tx = minTx; tx <= maxTx; tx++) {
-        const wx = ((tx % count) + count) % count;
-        coords.push([z, wx, ty]);
+    for (let ty = minY; ty <= maxY; ty++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        const wx = ((tx % numTiles) + numTiles) % numTiles;
+        let srcZ = tileZ, srcX = wx, srcY = ty;
+        if (maxNativeZoom > 0 && tileZ > maxNativeZoom) {
+          const delta = tileZ - maxNativeZoom;
+          srcZ = maxNativeZoom;
+          srcX = wx >> delta;
+          srcY = ty >> delta;
+        }
+        const key = srcZ + "/" + srcX + "/" + srcY;
+        if (!seen.has(key)) {
+          seen.add(key);
+          coords.push([srcZ, srcX, srcY]);
+        }
       }
     }
     return coords;
@@ -416,10 +434,12 @@
     for (let ty = minY; ty <= maxY; ty++) {
       for (let tx = minX; tx <= maxX; tx++) {
         const wx = ((tx % numTiles) + numTiles) % numTiles;
-        const dx = Math.floor(tx * drawSize - left);
-        const dy = Math.floor(ty * drawSize - top);
-        const dw = Math.ceil(drawSize) + 1;
-        const dh = Math.ceil(drawSize) + 1;
+        const dx = Math.round(tx * drawSize - left);
+        const dy = Math.round(ty * drawSize - top);
+        const nextDx = Math.round((tx + 1) * drawSize - left);
+        const nextDy = Math.round((ty + 1) * drawSize - top);
+        const dw = Math.max(1, nextDx - dx);
+        const dh = Math.max(1, nextDy - dy);
 
         let srcZ = tileZ;
         let srcX = wx;
@@ -452,19 +472,48 @@
     }
 
     if (drawList.length > 0 && ctx) {
-      ctx.save();
-      ctx.globalAlpha = opacity;
-      ctx.imageSmoothingEnabled = true;
-
-      for (let i = 0; i < drawList.length; i++) {
-        const t = drawList[i];
-        if (t.entry.loaded && t.entry.img.naturalWidth > 0) {
-          const iw = t.entry.img.naturalWidth;
-          const ih = t.entry.img.naturalHeight;
-          ctx.drawImage(t.entry.img, t.sx * iw, t.sy * ih, t.sw * iw, t.sh * ih, t.dx, t.dy, t.dw, t.dh);
+      if (opacity < 0.999) {
+        // Composite tiles onto an opaque offscreen canvas first, then blit once at `opacity`
+        // so adjacent tile boundaries never double-blend into visible 1px grid seams.
+        const pw = Math.max(1, Math.floor(state.width * state.dpr));
+        const ph = Math.max(1, Math.floor(state.height * state.dpr));
+        if (tileScratchCanvas.width !== pw || tileScratchCanvas.height !== ph) {
+          tileScratchCanvas.width = pw;
+          tileScratchCanvas.height = ph;
         }
+        tileScratchCtx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+        tileScratchCtx.clearRect(0, 0, state.width, state.height);
+        tileScratchCtx.imageSmoothingEnabled = true;
+
+        for (let i = 0; i < drawList.length; i++) {
+          const t = drawList[i];
+          if (t.entry.loaded && t.entry.img.naturalWidth > 0) {
+            const iw = t.entry.img.naturalWidth;
+            const ih = t.entry.img.naturalHeight;
+            tileScratchCtx.drawImage(t.entry.img, t.sx * iw, t.sy * ih, t.sw * iw, t.sh * ih, t.dx, t.dy, t.dw, t.dh);
+          }
+        }
+
+        ctx.save();
+        ctx.globalAlpha = opacity;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(tileScratchCanvas, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.globalAlpha = 1.0;
+        ctx.imageSmoothingEnabled = true;
+
+        for (let i = 0; i < drawList.length; i++) {
+          const t = drawList[i];
+          if (t.entry.loaded && t.entry.img.naturalWidth > 0) {
+            const iw = t.entry.img.naturalWidth;
+            const ih = t.entry.img.naturalHeight;
+            ctx.drawImage(t.entry.img, t.sx * iw, t.sy * ih, t.sw * iw, t.sh * ih, t.dx, t.dy, t.dw, t.dh);
+          }
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
     return allLoaded;
   }
@@ -1063,6 +1112,12 @@
     markAllDirty();
     scheduleGridFetch(false);
     scheduleProgressUpdate();
+    clearTimeout(zoomSaveTimer);
+    zoomSaveTimer = setTimeout(() => {
+      if (bridge && bridge.reportZoomChanged) {
+        bridge.reportZoomChanged(state.zoom);
+      }
+    }, 600);
   }
 
   function renderLoop() {
@@ -1195,6 +1250,12 @@
     markAllDirty();
     scheduleGridFetch(false);
     scheduleProgressUpdate();
+    clearTimeout(zoomSaveTimer);
+    zoomSaveTimer = setTimeout(() => {
+      if (bridge && bridge.reportZoomChanged) {
+        bridge.reportZoomChanged(state.zoom);
+      }
+    }, 600);
   }
 
   container.addEventListener("wheel", (e) => {
@@ -1246,6 +1307,9 @@
       bridge = channel.objects.mapBridge;
       state.centerLat = bridge.cityLat;
       state.centerLon = bridge.cityLon;
+      if (typeof bridge.initialZoom === "number" && Number.isFinite(bridge.initialZoom)) {
+        state.zoom = Math.max(state.minZoom, Math.min(state.maxZoom, bridge.initialZoom));
+      }
       applyConfig(bridge);
 
       bridge.cityChanged.connect((lat, lon, name) => {

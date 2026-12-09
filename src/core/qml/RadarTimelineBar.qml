@@ -17,6 +17,24 @@ Rectangle {
 
     readonly property var radar: controller ? controller.radarModel : null
 
+    function speedLabel() {
+        if (!radar) return "1×"
+        if (radar.playbackIntervalMs >= 900) return "0.5×"
+        if (radar.playbackIntervalMs <= 350) return "2×"
+        return "1×"
+    }
+
+    function cycleSpeed() {
+        if (!radar) return
+        if (radar.playbackIntervalMs >= 900) {
+            radar.playbackIntervalMs = 550
+        } else if (radar.playbackIntervalMs <= 350) {
+            radar.playbackIntervalMs = 1100
+        } else {
+            radar.playbackIntervalMs = 275
+        }
+    }
+
     ColumnLayout {
         id: barLayout
         anchors.fill: parent
@@ -25,7 +43,20 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: 4
+
+            QQC2.ToolButton {
+                icon.name: "media-skip-backward"
+                enabled: root.radar && root.radar.count > 1
+                onClicked: {
+                    if (root.radar) {
+                        root.radar.playing = false
+                        root.radar.stepBackward()
+                    }
+                }
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Previous frame"
+            }
 
             QQC2.ToolButton {
                 icon.name: root.radar && root.radar.playing ? "media-playback-pause" : "media-playback-start"
@@ -33,6 +64,30 @@ Rectangle {
                 onClicked: if (root.radar) root.radar.togglePlayback()
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.text: root.radar && root.radar.playing ? "Pause radar loop" : "Play radar loop"
+            }
+
+            QQC2.ToolButton {
+                icon.name: "media-skip-forward"
+                enabled: root.radar && root.radar.count > 1
+                onClicked: {
+                    if (root.radar) {
+                        root.radar.playing = false
+                        root.radar.stepForward()
+                    }
+                }
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Next frame"
+            }
+
+            QQC2.ToolButton {
+                visible: !root.compact
+                text: root.speedLabel()
+                enabled: root.radar && root.radar.count > 1
+                font.bold: true
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                onClicked: root.cycleSpeed()
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Cycle playback speed (0.5× / 1× / 2×)"
             }
 
             QQC2.Slider {
@@ -142,7 +197,12 @@ Rectangle {
                 from: 0.2
                 to: 1.0
                 value: root.radar ? root.radar.opacity : 0.72
-                onMoved: if (root.radar) root.radar.opacity = value
+                onMoved: {
+                    if (root.radar) root.radar.opacity = value
+                    if (root.controller && root.controller.settings) {
+                        root.controller.settings.lastMapOpacity = value
+                    }
+                }
             }
         }
     }
