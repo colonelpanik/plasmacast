@@ -425,7 +425,7 @@ Item {
             anchors.rightMargin: 7
             spacing: 3
 
-            readonly property string layer: root.effectiveLayerId
+            readonly property string activeLayer: root.effectiveLayerId
             readonly property string radarSource: root.controller && root.controller.radarModel
                 ? root.controller.radarModel.activeSource : "rainviewer"
             readonly property bool imperial: root.controller && root.controller.settings
@@ -440,11 +440,11 @@ Item {
                 spacing: 6
 
                 QQC2.Label {
-                    visible: legendCol.layer !== "storms"
-                             && legendCol.layer !== "us_alerts"
-                             && !(legendCol.layer === "dust" && legendCol.inEumetsatDisk)
+                    visible: legendCol.activeLayer !== "storms"
+                             && legendCol.activeLayer !== "us_alerts"
+                             && !(legendCol.activeLayer === "dust" && legendCol.inEumetsatDisk)
                     text: {
-                        switch (legendCol.layer) {
+                        switch (legendCol.activeLayer) {
                         case "satellite": return "Warm"
                         case "clouds": return "0%"
                         case "humidity": return "0%"
@@ -470,7 +470,7 @@ Item {
 
                 // EUMETSAT MTG H40B (Europe/Africa)
                 Rectangle {
-                    visible: legendCol.layer === "radar" && legendCol.radarSource === "eumetsat_rain"
+                    visible: legendCol.activeLayer === "radar" && legendCol.radarSource === "eumetsat_rain"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -489,7 +489,7 @@ Item {
                 }
                 // DWD Niederschlagsradar
                 Rectangle {
-                    visible: legendCol.layer === "radar" && legendCol.radarSource === "dwd_eu"
+                    visible: legendCol.activeLayer === "radar" && legendCol.radarSource === "dwd_eu"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -506,7 +506,7 @@ Item {
                 }
                 // MSC GeoMet Canada
                 Rectangle {
-                    visible: legendCol.layer === "radar" && legendCol.radarSource === "geomet_ca"
+                    visible: legendCol.activeLayer === "radar" && legendCol.radarSource === "geomet_ca"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -523,7 +523,7 @@ Item {
                 }
                 // IEM / NOAA NEXRAD
                 Rectangle {
-                    visible: legendCol.layer === "radar" && legendCol.radarSource === "nexrad"
+                    visible: legendCol.activeLayer === "radar" && legendCol.radarSource === "nexrad"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -539,7 +539,7 @@ Item {
                 }
                 // RainViewer Universal Blue / fallback
                 Rectangle {
-                    visible: legendCol.layer === "radar"
+                    visible: legendCol.activeLayer === "radar"
                              && legendCol.radarSource !== "eumetsat_rain"
                              && legendCol.radarSource !== "dwd_eu"
                              && legendCol.radarSource !== "geomet_ca"
@@ -560,7 +560,7 @@ Item {
                 }
                 // IR Satellite
                 Rectangle {
-                    visible: legendCol.layer === "satellite"
+                    visible: legendCol.activeLayer === "satellite"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -574,7 +574,7 @@ Item {
                 }
                 // GDPS Total Cloud Cover
                 Rectangle {
-                    visible: legendCol.layer === "clouds"
+                    visible: legendCol.activeLayer === "clouds"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -588,7 +588,7 @@ Item {
                 }
                 // GDPS Temperature
                 Rectangle {
-                    visible: legendCol.layer === "temp"
+                    visible: legendCol.activeLayer === "temp"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -603,7 +603,7 @@ Item {
                 }
                 // GDPS Pressure & Isobars
                 Rectangle {
-                    visible: legendCol.layer === "pressure"
+                    visible: legendCol.activeLayer === "pressure"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -618,7 +618,7 @@ Item {
                 }
                 // GDPS Precipitation Forecast
                 Rectangle {
-                    visible: legendCol.layer === "precip"
+                    visible: legendCol.activeLayer === "precip"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -633,7 +633,7 @@ Item {
                 }
                 // GDPS Snowfall
                 Rectangle {
-                    visible: legendCol.layer === "snow"
+                    visible: legendCol.activeLayer === "snow"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -648,7 +648,7 @@ Item {
                 }
                 // GDPS Relative Humidity
                 Rectangle {
-                    visible: legendCol.layer === "humidity"
+                    visible: legendCol.activeLayer === "humidity"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -662,7 +662,7 @@ Item {
                 }
                 // GDPS Wind Gusts
                 Rectangle {
-                    visible: legendCol.layer === "gusts"
+                    visible: legendCol.activeLayer === "gusts"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -677,7 +677,7 @@ Item {
                 }
                 // Wind Streamlines
                 Rectangle {
-                    visible: legendCol.layer === "wind"
+                    visible: legendCol.activeLayer === "wind"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -692,7 +692,7 @@ Item {
                 }
                 // UV Index
                 Rectangle {
-                    visible: legendCol.layer === "uv"
+                    visible: legendCol.activeLayer === "uv"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -707,7 +707,7 @@ Item {
                 }
                 // Lightning & Wildfires
                 Rectangle {
-                    visible: legendCol.layer === "lightning" || legendCol.layer === "fires"
+                    visible: legendCol.activeLayer === "lightning" || legendCol.activeLayer === "fires"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -720,7 +720,7 @@ Item {
                 }
                 // Air Quality (US EPA AQI)
                 Rectangle {
-                    visible: legendCol.layer === "aqi"
+                    visible: legendCol.activeLayer === "aqi"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -735,7 +735,7 @@ Item {
                 }
                 // Dust Plumes (MTG RGB chips in Europe/Africa, MODIS AOD elsewhere)
                 RowLayout {
-                    visible: legendCol.layer === "dust" && legendCol.inEumetsatDisk
+                    visible: legendCol.activeLayer === "dust" && legendCol.inEumetsatDisk
                     spacing: 3
                     Rectangle { Layout.preferredWidth: 16; Layout.preferredHeight: 6; radius: 2; color: "#e8389b" }
                     Rectangle { Layout.preferredWidth: 16; Layout.preferredHeight: 6; radius: 2; color: "#d68a5c" }
@@ -748,7 +748,7 @@ Item {
                     }
                 }
                 Rectangle {
-                    visible: legendCol.layer === "dust" && !legendCol.inEumetsatDisk
+                    visible: legendCol.activeLayer === "dust" && !legendCol.inEumetsatDisk
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -761,7 +761,7 @@ Item {
                 }
                 // Pollen
                 Rectangle {
-                    visible: legendCol.layer === "pollen"
+                    visible: legendCol.activeLayer === "pollen"
                     Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
@@ -774,7 +774,7 @@ Item {
                 }
                 // Storm Cells (RDT)
                 RowLayout {
-                    visible: legendCol.layer === "storms"
+                    visible: legendCol.activeLayer === "storms"
                     spacing: 5
                     Rectangle {
                         Layout.preferredWidth: 18
@@ -792,7 +792,7 @@ Item {
                 }
                 // NOAA NWS Alerts
                 RowLayout {
-                    visible: legendCol.layer === "us_alerts"
+                    visible: legendCol.activeLayer === "us_alerts"
                     spacing: 3
                     Rectangle { Layout.preferredWidth: 14; Layout.preferredHeight: 6; radius: 2; color: "#38bdf8" }
                     Rectangle { Layout.preferredWidth: 14; Layout.preferredHeight: 6; radius: 2; color: "#facc15" }
@@ -806,11 +806,11 @@ Item {
                 }
 
                 QQC2.Label {
-                    visible: legendCol.layer !== "storms"
-                             && legendCol.layer !== "us_alerts"
-                             && !(legendCol.layer === "dust" && legendCol.inEumetsatDisk)
+                    visible: legendCol.activeLayer !== "storms"
+                             && legendCol.activeLayer !== "us_alerts"
+                             && !(legendCol.activeLayer === "dust" && legendCol.inEumetsatDisk)
                     text: {
-                        switch (legendCol.layer) {
+                        switch (legendCol.activeLayer) {
                         case "satellite": return "Cold"
                         case "clouds":
                         case "humidity": return "100%"
@@ -842,11 +842,11 @@ Item {
                 text: {
                     if (!root.controller) return ""
                     const base = root.controller.basemapAttribution(root.isDarkUi)
-                    if (legendCol.layer === "radar") {
+                    if (legendCol.activeLayer === "radar") {
                         const r = root.controller.radarModel ? root.controller.radarModel.attribution : ""
                         return r ? (r + " • " + base) : base
                     }
-                    const ov = root.controller.overlayAttributionForLayer(legendCol.layer)
+                    const ov = root.controller.overlayAttributionForLayer(legendCol.activeLayer)
                     return ov ? (ov + " • " + base) : base
                 }
                 font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
