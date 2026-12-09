@@ -357,7 +357,7 @@ QString WeatherController::overlayAttributionForLayer(const QString &layerId) co
         const bool inEumetsatDisk = (loc.latitude >= -55.0 && loc.latitude <= 72.0
                                      && loc.longitude >= -55.0 && loc.longitude <= 55.0);
         return inEumetsatDisk
-            ? QStringLiteral("Dust RGB Satellite: EUMETSAT Meteosat MTG (Pink = Dust, Brown = Clouds)")
+            ? QStringLiteral("Dust RGB Satellite: EUMETSAT Meteosat MTG (Magenta = Dust, Red-Brown = High Cloud, Green = Cirrus)")
             : QStringLiteral("Dust & Aerosol Optical Depth: NASA GIBS MODIS (Global)");
     }
     if (layerId == QStringLiteral("satellite")) {

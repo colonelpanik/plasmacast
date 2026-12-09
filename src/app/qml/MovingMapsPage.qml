@@ -723,17 +723,16 @@ Kirigami.Page {
                     }
                 }
 
-                // Dust Plumes gradient (EUMETSAT MTG Dust RGB in EU/Africa, NASA MODIS AOD elsewhere)
-                Rectangle {
+                // Dust Plumes legend: EUMETSAT MTG Dust RGB is categorical (4 discrete color chips),
+                // while NASA MODIS AOD outside the MTG disk is a continuous optical-depth ramp.
+                RowLayout {
                     visible: root.activeLayer === "dust" && legendCard.inEumetsatDisk
-                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#2563eb" }
-                        GradientStop { position: 0.35; color: "#854d0e" }
-                        GradientStop { position: 0.65; color: "#a16207" }
-                        GradientStop { position: 1.0; color: "#ec4899" }
-                    }
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 4; color: "#0d9488" }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 4; color: "#65a30d" }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 4; color: "#991b1b" }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 4; color: "#ec4899" }
                 }
                 Rectangle {
                     visible: root.activeLayer === "dust" && !legendCard.inEumetsatDisk
@@ -773,7 +772,7 @@ Kirigami.Page {
                             case "uv": return ["1 Low", "4 Mod", "7 High", "10 V.Hi", "14+ Ext"]
                             case "aqi": return ["0 Good", "50 Mod", "100 USG", "150 Unh", "200+ Haz"]
                             case "dust": return legendCard.inEumetsatDisk
-                                ? ["Clear Sky", "Clouds", "Thin Dust", "Dust Plume"]
+                                ? ["Clear/Low", "Cirrus", "High Cloud", "Dust Plume"]
                                 : ["0.1 Light", "0.4 Mod", "0.7 Heavy", "1.0+ Dense"]
                             case "pollen": return ["Low", "Mod", "High", "V.High"]
                             default:
