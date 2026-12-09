@@ -599,16 +599,17 @@ Kirigami.Page {
                     }
                 }
 
-                // Snowfall gradient
+                // Snowfall gradient (matches SNOW_STOPS in moving_map.js)
                 Rectangle {
                     visible: root.activeLayer === "snow"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#bfdbfe" }
-                        GradientStop { position: 0.35; color: "#93c5fd" }
-                        GradientStop { position: 0.7; color: "#c084fc" }
-                        GradientStop { position: 1.0; color: "#e879f9" }
+                        GradientStop { position: 0.00; color: "#bae6fd" }
+                        GradientStop { position: 0.25; color: "#60a5fa" }
+                        GradientStop { position: 0.50; color: "#818cf8" }
+                        GradientStop { position: 0.75; color: "#c084fc" }
+                        GradientStop { position: 1.00; color: "#e879f9" }
                     }
                 }
 
@@ -712,7 +713,7 @@ Kirigami.Page {
                             case "pressure": return ["975 L", "995", "1013", "1030", "1042 H"]
                             case "clouds": return ["Clear", "25%", "60%", "Overcast"]
                             case "precip": return imp ? ["0.01", "0.04", "0.16", "0.4", "0.8+"] : ["0.2", "1", "4", "10", "20+"]
-                            case "snow": return imp ? ["0.04", "0.2", "0.8", "2+"] : ["0.1", "0.5", "2.0", "5+"]
+                            case "snow": return imp ? ["0.02", "0.1", "0.3", "0.6", "1.2+"] : ["0.05", "0.25", "0.7", "1.5", "3+"]
                             case "humidity": return ["10% Dry", "35%", "60%", "80%", "100%"]
                             case "uv": return ["1 Low", "3 Mod", "6 High", "8 V.Hi", "11+"]
                             case "aqi": return ["0 Good", "50 Mod", "100 USG", "150 Unh", "200+ Haz"]

@@ -113,8 +113,8 @@
   }
 
   function getGridRequestBounds(isAq) {
-    const rows = isAq ? 7 : 10;
-    const cols = isAq ? 9 : 12;
+    const rows = isAq ? 7 : 12;
+    const cols = isAq ? 9 : 14;
     const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
     const scale = TILE_SIZE * Math.pow(2, state.zoom);
     const halfH = state.height * 0.5;
@@ -124,10 +124,10 @@
     const rawLatSpan = Math.max(0.5, tl.lat - br.lat);
     const rawLonSpan = Math.max(0.5, (state.width / scale) * 360.0);
 
-    // Overscan 1.4x on a power-of-2 geographic lattice so sample points stay
-    // locked to exact Earth coordinates as you pan and zoom
-    const latStep = snapGridStep(rawLatSpan * 1.4, rows - 1);
-    const lonStep = snapGridStep(rawLonSpan * 1.4, cols - 1);
+    // Slight 1.12x overscan on a power-of-2 geographic lattice keeps ~80%+ of
+    // fetched sample points on-screen while staying locked to exact Earth coords
+    const latStep = snapGridStep(rawLatSpan * 1.12, rows - 1);
+    const lonStep = snapGridStep(rawLonSpan * 1.12, cols - 1);
 
     const maxLat = Math.floor(76.0 / latStep) * latStep;
     const minLat = -maxLat;
@@ -430,8 +430,8 @@
   ];
 
   const PRECIP_STOPS = [
-    [0.0, [0, 0, 0, 0]],
-    [0.15, [76, 201, 240, 100]],
+    [0.0, [76, 201, 240, 0]],
+    [0.15, [76, 201, 240, 105]],
     [1.0, [58, 134, 255, 160]],
     [4.0, [255, 190, 11, 185]],
     [10.0, [251, 86, 7, 205]],
@@ -439,11 +439,12 @@
   ];
 
   const SNOW_STOPS = [
-    [0.0, [0, 0, 0, 0]],
-    [0.05, [191, 219, 254, 110]],
-    [0.5, [147, 197, 253, 165]],
-    [2.0, [192, 132, 252, 195]],
-    [5.0, [232, 121, 249, 220]],
+    [0.0, [186, 230, 253, 0]],
+    [0.05, [186, 230, 253, 95]],
+    [0.25, [96, 165, 250, 155]],
+    [0.7, [129, 140, 248, 185]],
+    [1.5, [192, 132, 252, 205]],
+    [3.0, [232, 121, 249, 225]],
   ];
 
   const CLOUD_STOPS = [
@@ -487,7 +488,7 @@
   ];
 
   const UV_STOPS = [
-    [0, [0, 0, 0, 0]],
+    [0, [34, 197, 94, 0]],
     [1, [34, 197, 94, 105]],
     [3, [250, 204, 21, 155]],
     [6, [249, 115, 22, 185]],
@@ -505,7 +506,7 @@
   ];
 
   const DUST_STOPS = [
-    [0, [0, 0, 0, 0]],
+    [0, [253, 224, 71, 0]],
     [15, [253, 224, 71, 95]],
     [50, [245, 158, 11, 155]],
     [120, [217, 119, 6, 190]],
@@ -513,7 +514,7 @@
   ];
 
   const POLLEN_STOPS = [
-    [0, [0, 0, 0, 0]],
+    [0, [134, 239, 172, 0]],
     [5, [134, 239, 172, 105]],
     [25, [250, 204, 21, 155]],
     [80, [249, 115, 22, 190]],

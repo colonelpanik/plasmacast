@@ -93,8 +93,8 @@ void OpenMeteoProvider::fetchViewportGrid(
     const QString &optionalApiKey,
     std::function<void(const QVariantMap &, const QString &)> callback)
 {
-    rows = std::clamp(rows, 2, 10);
-    cols = std::clamp(cols, 2, 12);
+    rows = std::clamp(rows, 2, 12);
+    cols = std::clamp(cols, 2, 14);
 
     const double clampedNorth = std::clamp(north, -78.0, 78.0);
     const double clampedSouth = std::clamp(south, -78.0, 78.0);
