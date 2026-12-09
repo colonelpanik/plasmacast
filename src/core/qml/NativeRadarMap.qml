@@ -281,6 +281,61 @@ Item {
         }
     }
 
+    // Secondary markers for other saved cities
+    Repeater {
+        model: root.showCityMarker && root.controller ? root.controller.savedCityPins : []
+        delegate: Item {
+            required property var modelData
+            readonly property point pinPos: {
+                if (!modelData || root.width <= 0 || root.height <= 0) {
+                    return Qt.point(-100, -100)
+                }
+                const cPx = MapProjection.latLonToWorldPixel(root.centerLat, root.centerLon, root.zoomLevel)
+                const mPx = MapProjection.latLonToWorldPixel(modelData.lat, modelData.lon, root.zoomLevel)
+                return Qt.point(root.width * 0.5 + (mPx.x - cPx.x), root.height * 0.5 + (mPx.y - cPx.y))
+            }
+            visible: Boolean(modelData) && !modelData.isActive
+                     && pinPos.x > -20 && pinPos.x < root.width + 20
+                     && pinPos.y > -20 && pinPos.y < root.height + 20
+            x: pinPos.x - 5
+            y: pinPos.y - 5
+            width: 10
+            height: 10
+            z: 4
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 8
+                height: 8
+                radius: 4
+                color: "#14b8a6"
+                border.color: "#ffffff"
+                border.width: 1.5
+            }
+
+            Rectangle {
+                visible: !root.compactControls
+                anchors.left: parent.right
+                anchors.leftMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                radius: 4
+                color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.82)
+                border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
+                implicitWidth: secPinLbl.implicitWidth + 10
+                implicitHeight: secPinLbl.implicitHeight + 4
+                QQC2.Label {
+                    id: secPinLbl
+                    anchors.centerIn: parent
+                    text: modelData.tempShort
+                        ? (modelData.name + " " + modelData.tempShort)
+                        : (modelData.name || "")
+                    font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                    font.bold: true
+                }
+            }
+        }
+    }
+
     // Active city marker pin
     Item {
         visible: root.showCityMarker && root.markerScreenPos.x > -20 && root.markerScreenPos.x < root.width + 20

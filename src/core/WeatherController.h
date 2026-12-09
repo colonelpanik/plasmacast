@@ -67,6 +67,8 @@ class WeatherController : public QObject {
     Q_PROPERTY(QVariantMap inspectedPoint READ inspectedPoint NOTIFY inspectedPointChanged)
     Q_PROPERTY(bool detectingLocation READ detectingLocation NOTIFY detectingLocationChanged)
     Q_PROPERTY(QString detectLocationError READ detectLocationError NOTIFY detectingLocationChanged)
+    Q_PROPERTY(bool showingCachedData READ showingCachedData NOTIFY weatherChanged)
+    Q_PROPERTY(QVariantList savedCityPins READ savedCityPins NOTIFY savedCityPinsChanged)
 
 public:
     explicit WeatherController(QObject *parent = nullptr);
@@ -112,9 +114,15 @@ public:
     QVariantMap inspectedPoint() const { return m_inspectedPoint; }
     bool detectingLocation() const { return m_detectingLocation; }
     QString detectLocationError() const { return m_detectLocationError; }
+    bool showingCachedData() const { return m_showingCachedData; }
+    QVariantList savedCityPins() const;
+
+    static QHash<QString, CityWeatherSummary> parseBatchedSummariesJson(
+        const QByteArray &jsonData, const QVector<LocationInfo> &locations);
 
     Q_INVOKABLE void refreshWeather();
     Q_INVOKABLE void refreshAll();
+    Q_INVOKABLE void refreshSavedCitySummaries();
     Q_INVOKABLE void addLocation(const PlasmaCast::LocationInfo &location, bool makeActive = true);
     Q_INVOKABLE void addSearchResult(int searchIndex);
     Q_INVOKABLE void removeLocation(int index);
@@ -163,6 +171,7 @@ Q_SIGNALS:
     void alertsChanged();
     void inspectedPointChanged();
     void detectingLocationChanged();
+    void savedCityPinsChanged();
 
 private:
     void syncModelsFromSettings();
@@ -171,6 +180,11 @@ private:
     void fetchCurrentAqi(const LocationInfo &location);
     void fetchActiveAlerts(const LocationInfo &location);
     void sendDesktopNotification(const QString &title, const QString &body, bool urgent);
+    static QString snapshotDirectoryPath();
+    static QString snapshotFilePathForId(const QString &locationId);
+    bool loadCachedSnapshot(const LocationInfo &location);
+    void saveCachedSnapshot(const LocationInfo &location, const WeatherBundle &bundle, int usAqi, double pm25);
+    void seedSavedCitySummariesFromSnapshots();
 
     QNetworkAccessManager *m_nam = nullptr;
     QNetworkDiskCache *m_diskCache = nullptr;
@@ -186,8 +200,11 @@ private:
     OpenWeatherMapProvider *m_owm = nullptr;
 
     QTimer m_refreshTimer;
-    CurrentWeather m_current;
+    QTimer m_clockTimer;
     LocationInfo m_lastFetchedLocation;
+    CurrentWeather m_current;
+    WeatherBundle m_lastBundle;
+    bool m_showingCachedData = false;
     bool m_loading = false;
     bool m_gridLoading = false;
     QString m_errorString;

@@ -1,6 +1,7 @@
 #include "GeocodingService.h"
 #include "OpenMeteoProvider.h"
 #include "OpenWeatherMapProvider.h"
+#include "WeatherController.h"
 #include "WeatherTypes.h"
 
 #include <QtTest/QtTest>
@@ -179,6 +180,87 @@ private Q_SLOTS:
         QCOMPARE(WeatherUtils::aqiCategory(175), QStringLiteral("Unhealthy"));
         QCOMPARE(WeatherUtils::aqiCategory(250), QStringLiteral("Very Unhealthy"));
         QCOMPARE(WeatherUtils::aqiCategory(350), QStringLiteral("Hazardous"));
+    }
+
+    void testWeatherBundleJsonRoundTrip()
+    {
+        WeatherBundle orig;
+        orig.timezone = QStringLiteral("Europe/Helsinki");
+        orig.current.valid = true;
+        orig.current.temperatureC = -3.5;
+        orig.current.feelsLikeC = -8.0;
+        orig.current.humidity = 78;
+        orig.current.pressureHpa = 1018.5;
+        orig.current.windSpeedKmh = 14.2;
+        orig.current.wmoCode = 71;
+        orig.current.conditionText = QStringLiteral("Light Snow");
+        orig.current.iconName = QStringLiteral("weather-snow-scattered");
+        orig.current.isDay = false;
+        orig.current.updatedAt = QDateTime(QDate(2026, 12, 9), QTime(17, 30), QTimeZone::utc());
+        orig.current.providerName = QStringLiteral("Open-Meteo");
+
+        HourlyForecast h;
+        h.timestamp = QDateTime(QDate(2026, 12, 9), QTime(18, 0));
+        h.temperatureC = -3.0;
+        h.precipitationProb = 60;
+        h.precipitationMm = 0.8;
+        h.wmoCode = 71;
+        orig.hourly.append(h);
+
+        DailyForecast d;
+        d.date = QDate(2026, 12, 9);
+        d.tempMaxC = -1.0;
+        d.tempMinC = -6.0;
+        d.precipitationProbMax = 75;
+        d.precipitationSumMm = 3.4;
+        d.windSpeedMaxKmh = 24.0;
+        d.uvIndexMax = 0.5;
+        d.conditionText = QStringLiteral("Light Snow");
+        orig.daily.append(d);
+
+        const WeatherBundle restored = WeatherBundle::fromJson(orig.toJson());
+        QVERIFY(restored.current.valid);
+        QCOMPARE(restored.timezone, orig.timezone);
+        QCOMPARE(restored.current.temperatureC, orig.current.temperatureC);
+        QCOMPARE(restored.current.conditionText, orig.current.conditionText);
+        QCOMPARE(restored.current.providerName, orig.current.providerName);
+        QCOMPARE(restored.hourly.size(), 1);
+        QCOMPARE(restored.hourly.first().precipitationProb, 60);
+        QCOMPARE(restored.daily.size(), 1);
+        QCOMPARE(restored.daily.first().tempMinC, -6.0);
+    }
+
+    void testBatchedCitySummariesParsing()
+    {
+        LocationInfo ny;
+        ny.id = QStringLiteral("ny");
+        ny.name = QStringLiteral("New York");
+        ny.timezone = QStringLiteral("America/New_York");
+
+        LocationInfo hel;
+        hel.id = QStringLiteral("hel");
+        hel.name = QStringLiteral("Helsinki");
+        hel.timezone = QStringLiteral("Europe/Helsinki");
+
+        // Multi-city array response
+        const QByteArray multi = R"JSON([
+            {"timezone":"America/New_York","current":{"temperature_2m":9.2,"relative_humidity_2m":55,"weather_code":0,"wind_speed_10m":12.0,"is_day":1}},
+            {"timezone":"Europe/Helsinki","current":{"temperature_2m":-3.4,"relative_humidity_2m":88,"weather_code":71,"wind_speed_10m":18.5,"is_day":0}}
+        ])JSON";
+        const auto multiRes = WeatherController::parseBatchedSummariesJson(multi, {ny, hel});
+        QCOMPARE(multiRes.size(), 2);
+        QVERIFY(multiRes.value(QStringLiteral("ny")).valid);
+        QCOMPARE(multiRes.value(QStringLiteral("ny")).temperatureC, 9.2);
+        QCOMPARE(multiRes.value(QStringLiteral("hel")).temperatureC, -3.4);
+        QCOMPARE(multiRes.value(QStringLiteral("hel")).conditionText, QStringLiteral("Light Snow"));
+
+        // Single-city object response
+        const QByteArray single = R"JSON(
+            {"timezone":"Europe/Helsinki","current":{"temperature_2m":-2.0,"relative_humidity_2m":80,"weather_code":3,"wind_speed_10m":10.0,"is_day":1}}
+        )JSON";
+        const auto singleRes = WeatherController::parseBatchedSummariesJson(single, {hel});
+        QCOMPARE(singleRes.size(), 1);
+        QCOMPARE(singleRes.value(QStringLiteral("hel")).temperatureC, -2.0);
     }
 };
 

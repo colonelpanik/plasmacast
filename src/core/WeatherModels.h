@@ -3,6 +3,8 @@
 #include "WeatherTypes.h"
 
 #include <QAbstractListModel>
+#include <QHash>
+#include <QVariantList>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
 
@@ -118,6 +120,12 @@ public:
         DisplayNameRole,
         IsActiveRole,
         LocationRole,
+        HasWeatherRole,
+        TempTextRole,
+        TempShortRole,
+        ConditionTextRole,
+        IconNameRole,
+        LocalTimeTextRole,
     };
 
     explicit SavedLocationsModel(QObject *parent = nullptr);
@@ -127,13 +135,23 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     void setLocations(const QVector<LocationInfo> &locations, int activeIndex);
+    void setImperial(bool imperial);
+    void setSummary(const QString &locationId, const CityWeatherSummary &summary);
+    void setSummaries(const QHash<QString, CityWeatherSummary> &summaries);
+    void refreshLocalTimes();
+    QVariantList mapPins() const;
 
 Q_SIGNALS:
     void dataUpdated();
 
 private:
+    QString formatTempText(double tempC, bool withUnit) const;
+    QString computeLocalTime(const LocationInfo &loc, const CityWeatherSummary &sum) const;
+
     QVector<LocationInfo> m_locations;
+    QHash<QString, CityWeatherSummary> m_summaries;
     int m_activeIndex = -1;
+    bool m_imperial = false;
 };
 
 } // namespace PlasmaCast

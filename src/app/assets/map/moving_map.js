@@ -60,6 +60,8 @@
     gridData: null,
     aqGridData: null,
     inspectPin: null,
+    savedCities: [],
+    savedCityHitboxes: [],
     dirtyBase: true,
     dirtyRadar: true,
     dirtyHeat: true,
@@ -1015,43 +1017,108 @@
     }
   }
 
-  function drawHudLayer() {
-    hudCtx.clearRect(0, 0, state.width, state.height);
-
-    // Draw active city marker
-    const pos = latLonToScreen(state.cityLat, state.cityLon);
-    if (pos.x >= -40 && pos.x <= state.width + 40 && pos.y >= -40 && pos.y <= state.height + 40) {
+  function drawCityBadge(x, y, name, tempShort, isActive) {
+    const label = tempShort ? (name + "  " + tempShort) : name;
+    if (isActive) {
       hudCtx.beginPath();
-      hudCtx.arc(pos.x, pos.y, 11, 0, Math.PI * 2);
-      hudCtx.fillStyle = "rgba(61, 174, 233, 0.32)";
+      hudCtx.arc(x, y, 11, 0, Math.PI * 2);
+      hudCtx.fillStyle = "rgba(61, 174, 233, 0.34)";
       hudCtx.fill();
 
       hudCtx.beginPath();
-      hudCtx.arc(pos.x, pos.y, 5.5, 0, Math.PI * 2);
+      hudCtx.arc(x, y, 5.5, 0, Math.PI * 2);
       hudCtx.fillStyle = "#3daee9";
       hudCtx.fill();
       hudCtx.lineWidth = 2;
       hudCtx.strokeStyle = "#ffffff";
       hudCtx.stroke();
+    } else {
+      hudCtx.beginPath();
+      hudCtx.arc(x, y, 4.5, 0, Math.PI * 2);
+      hudCtx.fillStyle = "#14b8a6";
+      hudCtx.fill();
+      hudCtx.lineWidth = 1.8;
+      hudCtx.strokeStyle = "#ffffff";
+      hudCtx.stroke();
+    }
 
-      if (state.cityName) {
-        hudCtx.font = "600 12px system-ui, sans-serif";
-        const tw = hudCtx.measureText(state.cityName).width;
-        const rx = pos.x + 14;
-        const ry = pos.y - 11;
-        hudCtx.fillStyle = state.isDark ? "rgba(18, 22, 31, 0.84)" : "rgba(255, 255, 255, 0.88)";
-        hudCtx.beginPath();
-        hudCtx.roundRect(rx, ry, tw + 14, 22, 6);
-        hudCtx.fill();
-        hudCtx.strokeStyle = state.isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)";
-        hudCtx.lineWidth = 1;
-        hudCtx.stroke();
-        hudCtx.fillStyle = state.isDark ? "#f3f4f6" : "#111827";
-        hudCtx.fillText(state.cityName, rx + 7, ry + 15);
+    if (!label) return null;
+
+    hudCtx.font = isActive ? "600 12px system-ui, sans-serif" : "500 11px system-ui, sans-serif";
+    const nameW = hudCtx.measureText(name).width;
+    const tempW = tempShort ? hudCtx.measureText("  " + tempShort).width : 0;
+    const padX = isActive ? 14 : 12;
+    const boxW = nameW + tempW + padX;
+    const boxH = isActive ? 22 : 20;
+    const rx = x + (isActive ? 14 : 10);
+    const ry = y - boxH * 0.5;
+
+    hudCtx.fillStyle = isActive
+      ? (state.isDark ? "rgba(18, 22, 31, 0.88)" : "rgba(255, 255, 255, 0.92)")
+      : (state.isDark ? "rgba(18, 24, 34, 0.78)" : "rgba(255, 255, 255, 0.84)");
+    hudCtx.beginPath();
+    hudCtx.roundRect(rx, ry, boxW, boxH, 6);
+    hudCtx.fill();
+    hudCtx.strokeStyle = isActive
+      ? (state.isDark ? "rgba(61, 174, 233, 0.55)" : "rgba(61, 174, 233, 0.65)")
+      : (state.isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)");
+    hudCtx.lineWidth = 1;
+    hudCtx.stroke();
+
+    hudCtx.fillStyle = state.isDark ? "#f3f4f6" : "#111827";
+    const textY = ry + (isActive ? 15 : 14);
+    hudCtx.fillText(name, rx + padX * 0.5, textY);
+
+    if (tempShort) {
+      hudCtx.font = isActive ? "700 12px system-ui, sans-serif" : "700 11px system-ui, sans-serif";
+      hudCtx.fillStyle = isActive ? "#38bdf8" : "#2dd4bf";
+      hudCtx.fillText("  " + tempShort, rx + padX * 0.5 + nameW, textY);
+    }
+
+    return { x: rx, y: ry, w: boxW, h: boxH, cx: x, cy: y };
+  }
+
+  function findHitSavedCity(mx, my) {
+    for (let i = state.savedCityHitboxes.length - 1; i >= 0; i--) {
+      const h = state.savedCityHitboxes[i];
+      if (Math.hypot(mx - h.cx, my - h.cy) <= 13) return h;
+      if (mx >= h.x && mx <= h.x + h.w && my >= h.y && my <= h.y + h.h) return h;
+    }
+    return null;
+  }
+
+  function drawHudLayer() {
+    hudCtx.clearRect(0, 0, state.width, state.height);
+    state.savedCityHitboxes = [];
+
+    // 1. Draw all non-active saved cities first
+    let activeTempShort = "";
+    const pins = Array.isArray(state.savedCities) ? state.savedCities : [];
+    for (let i = 0; i < pins.length; i++) {
+      const p = pins[i];
+      if (!p || typeof p.lat !== "number" || typeof p.lon !== "number") continue;
+      if (p.isActive) {
+        activeTempShort = p.tempShort || "";
+        continue;
+      }
+      const sp = latLonToScreen(p.lat, p.lon);
+      if (sp.x < -120 || sp.x > state.width + 120 || sp.y < -40 || sp.y > state.height + 40) {
+        continue;
+      }
+      const box = drawCityBadge(sp.x, sp.y, p.name || "", p.tempShort || "", false);
+      if (box) {
+        box.index = p.index;
+        state.savedCityHitboxes.push(box);
       }
     }
 
-    // Draw Pin & Inspect marker if active
+    // 2. Draw active city marker on top
+    const pos = latLonToScreen(state.cityLat, state.cityLon);
+    if (pos.x >= -40 && pos.x <= state.width + 40 && pos.y >= -40 && pos.y <= state.height + 40) {
+      drawCityBadge(pos.x, pos.y, state.cityName || "", activeTempShort, true);
+    }
+
+    // 3. Draw Pin & Inspect marker if active
     if (state.inspectPin) {
       const pin = latLonToScreen(state.inspectPin.lat, state.inspectPin.lon);
       if (pin.x >= -40 && pin.x <= state.width + 40 && pin.y >= -40 && pin.y <= state.height + 40) {
@@ -1247,7 +1314,11 @@
   });
 
   window.addEventListener("mousemove", (e) => {
-    if (!dragging) return;
+    if (!dragging) {
+      const hit = findHitSavedCity(e.clientX, e.clientY);
+      container.style.cursor = hit ? "pointer" : "";
+      return;
+    }
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
     lastX = e.clientX;
@@ -1265,6 +1336,14 @@
     container.classList.remove("dragging");
     const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
     if (moved < 5 && e.button === 0 && e.detail <= 1) {
+      const hit = findHitSavedCity(e.clientX, e.clientY);
+      if (hit && typeof hit.index === "number") {
+        clearTimeout(clickInspectTimer);
+        if (bridge && bridge.reportSavedCityClicked) {
+          bridge.reportSavedCityClicked(hit.index);
+        }
+        return;
+      }
       const clickX = e.clientX;
       const clickY = e.clientY;
       clearTimeout(clickInspectTimer);
@@ -1356,10 +1435,18 @@
       bridge = channel.objects.mapBridge;
       state.centerLat = bridge.cityLat;
       state.centerLon = bridge.cityLon;
+      if (Array.isArray(bridge.savedCityPins)) {
+        state.savedCities = bridge.savedCityPins;
+      }
       if (typeof bridge.initialZoom === "number" && Number.isFinite(bridge.initialZoom)) {
         state.zoom = Math.max(state.minZoom, Math.min(state.maxZoom, bridge.initialZoom));
       }
       applyConfig(bridge);
+
+      bridge.savedCitiesUpdated.connect((pins) => {
+        state.savedCities = Array.isArray(pins) ? pins : [];
+        state.dirtyHud = true;
+      });
 
       bridge.cityChanged.connect((lat, lon, name) => {
         state.cityLat = lat;

@@ -72,9 +72,20 @@ Kirigami.ScrollablePage {
             }
         }
 
-        Kirigami.Heading {
-            level: 3
-            text: "Saved Cities (" + controller.savedLocations.count + ")"
+        RowLayout {
+            Layout.fillWidth: true
+            Kirigami.Heading {
+                level: 3
+                text: "Saved Cities (" + controller.savedLocations.count + ")"
+            }
+            Item { Layout.fillWidth: true }
+            QQC2.ToolButton {
+                text: "Refresh"
+                icon.name: "view-refresh"
+                onClicked: controller.refreshSavedCitySummaries()
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: "Refresh live temperatures for all saved cities"
+            }
         }
 
         Repeater {
@@ -88,9 +99,14 @@ Kirigami.ScrollablePage {
                 required property double longitude
                 required property string timezone
                 required property bool isActive
+                required property bool hasWeather
+                required property string tempText
+                required property string conditionText
+                required property string iconName
+                required property string localTimeText
 
                 Layout.fillWidth: true
-                implicitHeight: 68
+                implicitHeight: 74
                 radius: 10
                 color: isActive
                     ? Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
@@ -105,27 +121,63 @@ Kirigami.ScrollablePage {
                     spacing: Kirigami.Units.largeSpacing
 
                     Kirigami.Icon {
-                        source: isActive ? "emblem-favorite" : "mark-location"
-                        implicitWidth: 26
-                        implicitHeight: 26
+                        source: hasWeather ? iconName : (isActive ? "emblem-favorite" : "mark-location")
+                        implicitWidth: 34
+                        implicitHeight: 34
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        QQC2.Label {
-                            text: displayName
-                            font.bold: true
-                            font.pointSize: Math.round(Kirigami.Theme.defaultFont.pointSize * 1.1)
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            QQC2.Label {
+                                text: displayName
+                                font.bold: true
+                                font.pointSize: Math.round(Kirigami.Theme.defaultFont.pointSize * 1.1)
+                                elide: Text.ElideRight
+                            }
+
+                            Rectangle {
+                                visible: isActive
+                                radius: 4
+                                color: Qt.alpha(Kirigami.Theme.highlightColor, 0.25)
+                                implicitWidth: activePillLbl.implicitWidth + 10
+                                implicitHeight: activePillLbl.implicitHeight + 2
+                                QQC2.Label {
+                                    id: activePillLbl
+                                    anchors.centerIn: parent
+                                    text: "Active"
+                                    font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                    font.bold: true
+                                }
+                            }
                         }
 
                         QQC2.Label {
-                            text: "Lat " + latitude.toFixed(3) + "°, Lon " + longitude.toFixed(3)
-                                + "°  •  Timezone: " + timezone
+                            text: {
+                                let parts = []
+                                if (localTimeText !== "") parts.push("Local " + localTimeText)
+                                if (hasWeather && conditionText !== "") parts.push(conditionText)
+                                parts.push(latitude.toFixed(2) + "°, " + longitude.toFixed(2) + "°")
+                                return parts.join("  •  ")
+                            }
                             font.pointSize: Kirigami.Theme.smallFont.pointSize
-                            opacity: 0.7
+                            opacity: 0.72
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
                         }
+                    }
+
+                    QQC2.Label {
+                        visible: hasWeather
+                        text: tempText
+                        font.bold: true
+                        font.pointSize: Math.round(Kirigami.Theme.defaultFont.pointSize * 1.45)
+                        Layout.rightMargin: 4
                     }
 
                     QQC2.Button {

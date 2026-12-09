@@ -5,6 +5,7 @@
 
 #include <QDBusInterface>
 #include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -13,6 +14,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QTimeZone>
 #include <QUrl>
@@ -49,19 +51,24 @@ WeatherController::WeatherController(QObject *parent)
         syncModelsFromSettings();
         syncRadarSourceForActiveCity();
         Q_EMIT activeLocationChanged();
+        Q_EMIT savedCityPinsChanged();
         const LocationInfo loc = m_settings->activeLocation();
         if (loc.isValid() && !(loc == m_lastFetchedLocation)) {
+            loadCachedSnapshot(loc);
             refreshWeather();
         }
+        refreshSavedCitySummaries();
     });
 
     connect(m_settings, &AppSettings::settingsChanged, this, [this]() {
         m_hourlyModel->setImperial(m_settings->isImperial());
         m_dailyModel->setImperial(m_settings->isImperial());
+        m_savedLocations->setImperial(m_settings->isImperial());
         m_radarModel->setOwmLayer(m_settings->owmMapLayer());
         syncRadarSourceForActiveCity();
         updateRefreshTimer();
         Q_EMIT weatherChanged();
+        Q_EMIT savedCityPinsChanged();
         refreshWeather();
     });
 
@@ -77,16 +84,33 @@ WeatherController::WeatherController(QObject *parent)
 
     connect(&m_refreshTimer, &QTimer::timeout, this, &WeatherController::refreshAll);
 
+    // Keep saved city local clocks accurate every 30s
+    m_clockTimer.setInterval(30 * 1000);
+    connect(&m_clockTimer, &QTimer::timeout, this, [this]() {
+        m_savedLocations->refreshLocalTimes();
+        Q_EMIT savedCityPinsChanged();
+    });
+    m_clockTimer.start();
+
     syncModelsFromSettings();
     m_hourlyModel->setImperial(m_settings->isImperial());
     m_dailyModel->setImperial(m_settings->isImperial());
+    m_savedLocations->setImperial(m_settings->isImperial());
     m_radarModel->setOwmApiKey(m_secrets->openWeatherMapApiKey());
     m_radarModel->setOwmLayer(m_settings->owmMapLayer());
     syncRadarSourceForActiveCity();
     m_radarModel->refresh();
 
+    // Instant 0ms startup from last cached snapshots before live refresh completes
+    seedSavedCitySummariesFromSnapshots();
+    const LocationInfo initialLoc = m_settings->activeLocation();
+    if (initialLoc.isValid()) {
+        loadCachedSnapshot(initialLoc);
+    }
+
     updateRefreshTimer();
     refreshWeather();
+    refreshSavedCitySummaries();
 }
 
 void WeatherController::syncModelsFromSettings()
@@ -421,6 +445,7 @@ void WeatherController::updateRefreshTimer()
 void WeatherController::refreshAll()
 {
     refreshWeather();
+    refreshSavedCitySummaries();
     if (m_radarModel) {
         m_radarModel->refresh();
     }
@@ -438,12 +463,22 @@ void WeatherController::refreshWeather()
     m_loading = true;
     Q_EMIT loadingChanged();
 
-    auto handleResult = [this](const WeatherBundle &bundle, const QString &err) {
+    const QString locId = loc.id;
+    auto handleResult = [this, loc, locId](const WeatherBundle &bundle, const QString &err) {
         m_loading = false;
         Q_EMIT loadingChanged();
 
+        if (m_settings->activeLocation().id != locId) {
+            return;
+        }
+
         if (!err.isEmpty()) {
-            m_errorString = err;
+            if (m_current.valid && m_showingCachedData) {
+                m_errorString = QStringLiteral("Offline — showing cached forecast from %1 (%2)")
+                                    .arg(lastUpdatedLabel(), err);
+            } else {
+                m_errorString = err;
+            }
             Q_EMIT errorChanged();
             return;
         }
@@ -454,9 +489,26 @@ void WeatherController::refreshWeather()
         }
 
         m_current = bundle.current;
+        m_lastBundle = bundle;
+        m_showingCachedData = false;
         m_hourlyModel->setItems(bundle.hourly);
         m_dailyModel->setItems(bundle.daily);
         Q_EMIT weatherChanged();
+
+        saveCachedSnapshot(loc, bundle, m_currentUsAqi, m_currentPm25);
+
+        CityWeatherSummary sum;
+        sum.valid = bundle.current.valid;
+        sum.temperatureC = bundle.current.temperatureC;
+        sum.wmoCode = bundle.current.wmoCode;
+        sum.isDay = bundle.current.isDay;
+        sum.conditionText = bundle.current.conditionText;
+        sum.iconName = bundle.current.iconName;
+        sum.windSpeedKmh = bundle.current.windSpeedKmh;
+        sum.humidity = bundle.current.humidity;
+        sum.timezone = bundle.timezone.isEmpty() ? loc.timezone : bundle.timezone;
+        m_savedLocations->setSummary(loc.id, sum);
+        Q_EMIT savedCityPinsChanged();
     };
 
     if (m_settings->weatherProvider() == QStringLiteral("openweathermap")) {
@@ -467,6 +519,218 @@ void WeatherController::refreshWeather()
 
     fetchCurrentAqi(loc);
     fetchActiveAlerts(loc);
+}
+
+QVariantList WeatherController::savedCityPins() const
+{
+    return m_savedLocations->mapPins();
+}
+
+QString WeatherController::snapshotDirectoryPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+        + QStringLiteral("/plasmacast/snapshots");
+}
+
+QString WeatherController::snapshotFilePathForId(const QString &locationId)
+{
+    QString safe;
+    safe.reserve(locationId.size());
+    for (const QChar ch : locationId) {
+        if (ch.isLetterOrNumber() || ch == QLatin1Char('_') || ch == QLatin1Char('-')) {
+            safe.append(ch);
+        } else {
+            safe.append(QLatin1Char('_'));
+        }
+    }
+    if (safe.isEmpty()) {
+        safe = QStringLiteral("default");
+    }
+    return snapshotDirectoryPath() + QLatin1Char('/') + safe + QStringLiteral(".json");
+}
+
+bool WeatherController::loadCachedSnapshot(const LocationInfo &location)
+{
+    if (!location.isValid() || location.id.isEmpty()) {
+        return false;
+    }
+    QFile f(snapshotFilePathForId(location.id));
+    if (!f.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject()) {
+        return false;
+    }
+    const QJsonObject root = doc.object();
+    const WeatherBundle bundle = WeatherBundle::fromJson(root.value(QStringLiteral("bundle")).toObject());
+    if (!bundle.current.valid) {
+        return false;
+    }
+
+    m_current = bundle.current;
+    m_lastBundle = bundle;
+    m_showingCachedData = true;
+    m_hourlyModel->setItems(bundle.hourly);
+    m_dailyModel->setItems(bundle.daily);
+
+    if (root.contains(QStringLiteral("usAqi"))) {
+        const int cachedAqi = root.value(QStringLiteral("usAqi")).toInt(-1);
+        if (cachedAqi >= 0) {
+            m_currentUsAqi = cachedAqi;
+            m_currentPm25 = root.value(QStringLiteral("pm25")).toDouble(0.0);
+            Q_EMIT aqiChanged();
+        }
+    }
+
+    Q_EMIT weatherChanged();
+    return true;
+}
+
+void WeatherController::saveCachedSnapshot(const LocationInfo &location,
+                                           const WeatherBundle &bundle,
+                                           int usAqi,
+                                           double pm25)
+{
+    if (!location.isValid() || location.id.isEmpty() || !bundle.current.valid) {
+        return;
+    }
+    QDir().mkpath(snapshotDirectoryPath());
+    QSaveFile f(snapshotFilePathForId(location.id));
+    if (!f.open(QIODevice::WriteOnly)) {
+        return;
+    }
+    QJsonObject root{
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("locationId"), location.id},
+        {QStringLiteral("bundle"), bundle.toJson()},
+        {QStringLiteral("usAqi"), usAqi},
+        {QStringLiteral("pm25"), pm25},
+    };
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    f.commit();
+}
+
+void WeatherController::seedSavedCitySummariesFromSnapshots()
+{
+    const QVector<LocationInfo> locs = m_settings->savedLocations();
+    QHash<QString, CityWeatherSummary> seeded;
+    for (const LocationInfo &loc : locs) {
+        if (loc.id.isEmpty()) {
+            continue;
+        }
+        QFile f(snapshotFilePathForId(loc.id));
+        if (!f.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+        const QJsonObject bundleObj = root.value(QStringLiteral("bundle")).toObject();
+        const CurrentWeather cw = CurrentWeather::fromJson(bundleObj.value(QStringLiteral("current")).toObject());
+        if (!cw.valid) {
+            continue;
+        }
+        CityWeatherSummary sum;
+        sum.valid = true;
+        sum.temperatureC = cw.temperatureC;
+        sum.wmoCode = cw.wmoCode;
+        sum.isDay = cw.isDay;
+        sum.conditionText = cw.conditionText;
+        sum.iconName = cw.iconName;
+        sum.windSpeedKmh = cw.windSpeedKmh;
+        sum.humidity = cw.humidity;
+        sum.timezone = bundleObj.value(QStringLiteral("timezone")).toString(loc.timezone);
+        seeded.insert(loc.id, sum);
+    }
+    if (!seeded.isEmpty()) {
+        m_savedLocations->setSummaries(seeded);
+        Q_EMIT savedCityPinsChanged();
+    }
+}
+
+QHash<QString, CityWeatherSummary> WeatherController::parseBatchedSummariesJson(
+    const QByteArray &jsonData, const QVector<LocationInfo> &locations)
+{
+    QHash<QString, CityWeatherSummary> result;
+    if (locations.isEmpty()) {
+        return result;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(jsonData);
+    QVector<QJsonObject> entries;
+    if (doc.isArray()) {
+        const QJsonArray arr = doc.array();
+        entries.reserve(arr.size());
+        for (const QJsonValue &v : arr) {
+            entries.append(v.toObject());
+        }
+    } else if (doc.isObject()) {
+        entries.append(doc.object());
+    } else {
+        return result;
+    }
+
+    const int n = std::min<int>(static_cast<int>(entries.size()), static_cast<int>(locations.size()));
+    for (int i = 0; i < n; ++i) {
+        const QJsonObject entry = entries.at(i);
+        const QJsonObject cur = entry.value(QStringLiteral("current")).toObject();
+        if (cur.isEmpty()) {
+            continue;
+        }
+        const int wmo = cur.value(QStringLiteral("weather_code")).toInt();
+        const bool isDay = cur.value(QStringLiteral("is_day")).toInt(1) != 0;
+        CityWeatherSummary sum;
+        sum.valid = true;
+        sum.temperatureC = cur.value(QStringLiteral("temperature_2m")).toDouble();
+        sum.wmoCode = wmo;
+        sum.isDay = isDay;
+        sum.conditionText = WeatherUtils::wmoToDescription(wmo);
+        sum.iconName = WeatherUtils::wmoToIconName(wmo, isDay);
+        sum.windSpeedKmh = cur.value(QStringLiteral("wind_speed_10m")).toDouble();
+        sum.humidity = cur.value(QStringLiteral("relative_humidity_2m")).toInt();
+        sum.timezone = entry.value(QStringLiteral("timezone")).toString(locations.at(i).timezone);
+        result.insert(locations.at(i).id, sum);
+    }
+    return result;
+}
+
+void WeatherController::refreshSavedCitySummaries()
+{
+    const QVector<LocationInfo> locs = m_settings->savedLocations();
+    if (locs.isEmpty()) {
+        return;
+    }
+
+    QStringList lats;
+    QStringList lons;
+    lats.reserve(locs.size());
+    lons.reserve(locs.size());
+    for (const LocationInfo &loc : locs) {
+        lats.append(QString::number(loc.latitude, 'f', 4));
+        lons.append(QString::number(loc.longitude, 'f', 4));
+    }
+
+    QUrl url(QStringLiteral("https://api.open-meteo.com/v1/forecast"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("latitude"), lats.join(QLatin1Char(',')));
+    q.addQueryItem(QStringLiteral("longitude"), lons.join(QLatin1Char(',')));
+    q.addQueryItem(QStringLiteral("current"),
+                   QStringLiteral("temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,is_day"));
+    q.addQueryItem(QStringLiteral("timezone"), QStringLiteral("auto"));
+    url.setQuery(q);
+
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+    QNetworkReply *reply = m_nam->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, locs]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            return;
+        }
+        const auto summaries = parseBatchedSummariesJson(reply->readAll(), locs);
+        if (!summaries.isEmpty()) {
+            m_savedLocations->setSummaries(summaries);
+            Q_EMIT savedCityPinsChanged();
+        }
+    });
 }
 
 void WeatherController::addLocation(const LocationInfo &location, bool makeActive)
@@ -569,6 +833,9 @@ void WeatherController::fetchCurrentAqi(const LocationInfo &location)
             m_currentUsAqi = qRound(cur.value(QStringLiteral("us_aqi")).toDouble(-1.0));
             m_currentPm25 = cur.value(QStringLiteral("pm2_5")).toDouble(0.0);
             Q_EMIT aqiChanged();
+            if (m_lastBundle.current.valid) {
+                saveCachedSnapshot(m_settings->activeLocation(), m_lastBundle, m_currentUsAqi, m_currentPm25);
+            }
         }
     });
 }
@@ -1078,6 +1345,7 @@ void WeatherController::clearCaches()
     const QString tileDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
         + QStringLiteral("/plasmacast-tiles");
     QDir(tileDir).removeRecursively();
+    QDir(snapshotDirectoryPath()).removeRecursively();
 }
 
 void WeatherController::openFullApp(const QString &page)

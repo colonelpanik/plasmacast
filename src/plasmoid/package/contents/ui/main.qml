@@ -589,9 +589,14 @@ PlasmoidItem {
                             required property int index
                             required property string displayName
                             required property bool isActive
+                            required property bool hasWeather
+                            required property string tempShort
+                            required property string conditionText
+                            required property string iconName
+                            required property string localTimeText
 
                             width: ListView.view.width
-                            height: 44
+                            height: 52
                             radius: 8
                             color: isActive
                                 ? Qt.alpha(Kirigami.Theme.highlightColor, 0.22)
@@ -619,15 +624,32 @@ PlasmoidItem {
                                         anchors.fill: parent
                                         spacing: 8
                                         Kirigami.Icon {
-                                            source: isActive ? "emblem-favorite" : "mark-location"
-                                            implicitWidth: 18
-                                            implicitHeight: 18
+                                            source: hasWeather ? iconName : (isActive ? "emblem-favorite" : "mark-location")
+                                            implicitWidth: 22
+                                            implicitHeight: 22
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            PlasmaComponents.Label {
+                                                Layout.fillWidth: true
+                                                text: displayName
+                                                font.bold: isActive
+                                                elide: Text.ElideRight
+                                            }
+                                            PlasmaComponents.Label {
+                                                Layout.fillWidth: true
+                                                text: localTimeText + (hasWeather && conditionText !== "" ? ("  •  " + conditionText) : "")
+                                                font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                                opacity: 0.7
+                                                elide: Text.ElideRight
+                                            }
                                         }
                                         PlasmaComponents.Label {
-                                            Layout.fillWidth: true
-                                            text: displayName
-                                            font.bold: isActive
-                                            elide: Text.ElideRight
+                                            visible: hasWeather && tempShort !== ""
+                                            text: tempShort
+                                            font.bold: true
+                                            font.pointSize: Math.round(Kirigami.Theme.defaultFont.pointSize * 1.15)
                                         }
                                     }
                                 }

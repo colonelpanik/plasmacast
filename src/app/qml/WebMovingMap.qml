@@ -90,8 +90,10 @@ Item {
         property double cityLat: root.controller && root.controller.activeLocation ? root.controller.activeLocation.latitude : 40.71427
         property double cityLon: root.controller && root.controller.activeLocation ? root.controller.activeLocation.longitude : -74.00597
         property string cityName: root.controller && root.controller.activeLocation ? root.controller.activeLocation.name : ""
+        property var savedCityPins: root.controller ? root.controller.savedCityPins : []
 
         signal cityChanged(double lat, double lon, string name)
+        signal savedCitiesUpdated(var pins)
         signal visualConfigChanged(var config)
         signal radarFrameChanged(string tpl, var extraTpls, int maxZoom, double opacity, string attr)
         signal forecastFrameChanged(int idx)
@@ -137,6 +139,12 @@ Item {
         function reportMapClicked(lat, lon) {
             if (root.controller) {
                 root.controller.inspectMapPoint(lat, lon)
+            }
+        }
+
+        function reportSavedCityClicked(index) {
+            if (root.controller) {
+                root.controller.selectLocation(index)
             }
         }
     }
@@ -203,6 +211,11 @@ Item {
         }
         function onAirQualityGridReady(gridData) {
             mapBridge.aqGridPayloadReceived(gridData)
+        }
+        function onSavedCityPinsChanged() {
+            if (root.controller) {
+                mapBridge.savedCitiesUpdated(root.controller.savedCityPins)
+            }
         }
     }
 

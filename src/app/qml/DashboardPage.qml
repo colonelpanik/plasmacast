@@ -278,7 +278,9 @@ Kirigami.ScrollablePage {
 
                     QQC2.Label {
                         text: "Source: " + (controller.currentWeather.providerName || "Open-Meteo")
-                            + "  •  Last updated " + controller.lastUpdatedLabel
+                            + "  •  " + (controller.showingCachedData
+                                ? (controller.loading ? ("Cached " + controller.lastUpdatedLabel + " (updating...)") : ("Cached " + controller.lastUpdatedLabel))
+                                : ("Last updated " + controller.lastUpdatedLabel))
                             + "  •  Auto-refresh every " + controller.settings.refreshIntervalMinutes + " min"
                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                         opacity: 0.65

@@ -85,6 +85,21 @@ public:
     bool isDay = true;
     QDateTime updatedAt;
     QString providerName;
+
+    QJsonObject toJson() const;
+    static CurrentWeather fromJson(const QJsonObject &obj);
+};
+
+struct CityWeatherSummary {
+    bool valid = false;
+    double temperatureC = 0.0;
+    int wmoCode = 0;
+    bool isDay = true;
+    QString conditionText;
+    QString iconName = QStringLiteral("weather-few-clouds");
+    double windSpeedKmh = 0.0;
+    int humidity = 0;
+    QString timezone;
 };
 
 struct HourlyForecast {
@@ -120,6 +135,9 @@ struct WeatherBundle {
     QVector<HourlyForecast> hourly;
     QVector<DailyForecast> daily;
     QString timezone;
+
+    QJsonObject toJson() const;
+    static WeatherBundle fromJson(const QJsonObject &obj);
 };
 
 class WeatherUtils {

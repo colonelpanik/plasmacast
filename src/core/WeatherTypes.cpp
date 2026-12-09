@@ -1,5 +1,6 @@
 #include "WeatherTypes.h"
 
+#include <QJsonArray>
 #include <QtMath>
 #include <cmath>
 
@@ -345,6 +346,156 @@ QString WeatherUtils::aqiCategory(int usAqi)
         return QStringLiteral("Very Unhealthy");
     }
     return QStringLiteral("Hazardous");
+}
+
+QJsonObject CurrentWeather::toJson() const
+{
+    return QJsonObject{
+        {QStringLiteral("valid"), valid},
+        {QStringLiteral("temperatureC"), temperatureC},
+        {QStringLiteral("feelsLikeC"), feelsLikeC},
+        {QStringLiteral("humidity"), humidity},
+        {QStringLiteral("dewPointC"), dewPointC},
+        {QStringLiteral("pressureHpa"), pressureHpa},
+        {QStringLiteral("windSpeedKmh"), windSpeedKmh},
+        {QStringLiteral("windGustsKmh"), windGustsKmh},
+        {QStringLiteral("windDirectionDeg"), windDirectionDeg},
+        {QStringLiteral("uvIndex"), uvIndex},
+        {QStringLiteral("cloudCover"), cloudCover},
+        {QStringLiteral("precipitationMm"), precipitationMm},
+        {QStringLiteral("visibilityKm"), visibilityKm},
+        {QStringLiteral("wmoCode"), wmoCode},
+        {QStringLiteral("conditionText"), conditionText},
+        {QStringLiteral("iconName"), iconName},
+        {QStringLiteral("isDay"), isDay},
+        {QStringLiteral("updatedAt"), updatedAt.isValid() ? updatedAt.toUTC().toString(Qt::ISODate) : QString()},
+        {QStringLiteral("providerName"), providerName},
+    };
+}
+
+CurrentWeather CurrentWeather::fromJson(const QJsonObject &obj)
+{
+    CurrentWeather cw;
+    cw.valid = obj.value(QStringLiteral("valid")).toBool(false);
+    cw.temperatureC = obj.value(QStringLiteral("temperatureC")).toDouble();
+    cw.feelsLikeC = obj.value(QStringLiteral("feelsLikeC")).toDouble();
+    cw.humidity = obj.value(QStringLiteral("humidity")).toInt();
+    cw.dewPointC = obj.value(QStringLiteral("dewPointC")).toDouble();
+    cw.pressureHpa = obj.value(QStringLiteral("pressureHpa")).toDouble(1013.25);
+    cw.windSpeedKmh = obj.value(QStringLiteral("windSpeedKmh")).toDouble();
+    cw.windGustsKmh = obj.value(QStringLiteral("windGustsKmh")).toDouble();
+    cw.windDirectionDeg = obj.value(QStringLiteral("windDirectionDeg")).toInt();
+    cw.uvIndex = obj.value(QStringLiteral("uvIndex")).toDouble();
+    cw.cloudCover = obj.value(QStringLiteral("cloudCover")).toInt();
+    cw.precipitationMm = obj.value(QStringLiteral("precipitationMm")).toDouble();
+    cw.visibilityKm = obj.value(QStringLiteral("visibilityKm")).toDouble(10.0);
+    cw.wmoCode = obj.value(QStringLiteral("wmoCode")).toInt();
+    cw.conditionText = obj.value(QStringLiteral("conditionText")).toString();
+    cw.iconName = obj.value(QStringLiteral("iconName")).toString(QStringLiteral("weather-clear"));
+    cw.isDay = obj.value(QStringLiteral("isDay")).toBool(true);
+    const QString ts = obj.value(QStringLiteral("updatedAt")).toString();
+    if (!ts.isEmpty()) {
+        cw.updatedAt = QDateTime::fromString(ts, Qt::ISODate).toLocalTime();
+    }
+    cw.providerName = obj.value(QStringLiteral("providerName")).toString();
+    return cw;
+}
+
+QJsonObject WeatherBundle::toJson() const
+{
+    QJsonArray hourlyArr;
+    for (const HourlyForecast &h : hourly) {
+        hourlyArr.append(QJsonObject{
+            {QStringLiteral("timestamp"), h.timestamp.toString(Qt::ISODate)},
+            {QStringLiteral("temperatureC"), h.temperatureC},
+            {QStringLiteral("precipitationProb"), h.precipitationProb},
+            {QStringLiteral("precipitationMm"), h.precipitationMm},
+            {QStringLiteral("windSpeedKmh"), h.windSpeedKmh},
+            {QStringLiteral("windDirectionDeg"), h.windDirectionDeg},
+            {QStringLiteral("cloudCover"), h.cloudCover},
+            {QStringLiteral("wmoCode"), h.wmoCode},
+            {QStringLiteral("iconName"), h.iconName},
+            {QStringLiteral("isDay"), h.isDay},
+        });
+    }
+
+    QJsonArray dailyArr;
+    for (const DailyForecast &d : daily) {
+        dailyArr.append(QJsonObject{
+            {QStringLiteral("date"), d.date.toString(Qt::ISODate)},
+            {QStringLiteral("tempMaxC"), d.tempMaxC},
+            {QStringLiteral("tempMinC"), d.tempMinC},
+            {QStringLiteral("precipitationProbMax"), d.precipitationProbMax},
+            {QStringLiteral("precipitationSumMm"), d.precipitationSumMm},
+            {QStringLiteral("windSpeedMaxKmh"), d.windSpeedMaxKmh},
+            {QStringLiteral("uvIndexMax"), d.uvIndexMax},
+            {QStringLiteral("sunrise"), d.sunrise.isValid() ? d.sunrise.toString(Qt::ISODate) : QString()},
+            {QStringLiteral("sunset"), d.sunset.isValid() ? d.sunset.toString(Qt::ISODate) : QString()},
+            {QStringLiteral("wmoCode"), d.wmoCode},
+            {QStringLiteral("iconName"), d.iconName},
+            {QStringLiteral("conditionText"), d.conditionText},
+        });
+    }
+
+    return QJsonObject{
+        {QStringLiteral("current"), current.toJson()},
+        {QStringLiteral("hourly"), hourlyArr},
+        {QStringLiteral("daily"), dailyArr},
+        {QStringLiteral("timezone"), timezone},
+    };
+}
+
+WeatherBundle WeatherBundle::fromJson(const QJsonObject &obj)
+{
+    WeatherBundle b;
+    b.current = CurrentWeather::fromJson(obj.value(QStringLiteral("current")).toObject());
+    b.timezone = obj.value(QStringLiteral("timezone")).toString();
+
+    const QJsonArray hourlyArr = obj.value(QStringLiteral("hourly")).toArray();
+    b.hourly.reserve(hourlyArr.size());
+    for (const QJsonValue &val : hourlyArr) {
+        const QJsonObject ho = val.toObject();
+        HourlyForecast h;
+        h.timestamp = QDateTime::fromString(ho.value(QStringLiteral("timestamp")).toString(), Qt::ISODate);
+        h.temperatureC = ho.value(QStringLiteral("temperatureC")).toDouble();
+        h.precipitationProb = ho.value(QStringLiteral("precipitationProb")).toInt();
+        h.precipitationMm = ho.value(QStringLiteral("precipitationMm")).toDouble();
+        h.windSpeedKmh = ho.value(QStringLiteral("windSpeedKmh")).toDouble();
+        h.windDirectionDeg = ho.value(QStringLiteral("windDirectionDeg")).toInt();
+        h.cloudCover = ho.value(QStringLiteral("cloudCover")).toInt();
+        h.wmoCode = ho.value(QStringLiteral("wmoCode")).toInt();
+        h.iconName = ho.value(QStringLiteral("iconName")).toString(QStringLiteral("weather-clear"));
+        h.isDay = ho.value(QStringLiteral("isDay")).toBool(true);
+        b.hourly.append(h);
+    }
+
+    const QJsonArray dailyArr = obj.value(QStringLiteral("daily")).toArray();
+    b.daily.reserve(dailyArr.size());
+    for (const QJsonValue &val : dailyArr) {
+        const QJsonObject dobj = val.toObject();
+        DailyForecast d;
+        d.date = QDate::fromString(dobj.value(QStringLiteral("date")).toString(), Qt::ISODate);
+        d.tempMaxC = dobj.value(QStringLiteral("tempMaxC")).toDouble();
+        d.tempMinC = dobj.value(QStringLiteral("tempMinC")).toDouble();
+        d.precipitationProbMax = dobj.value(QStringLiteral("precipitationProbMax")).toInt();
+        d.precipitationSumMm = dobj.value(QStringLiteral("precipitationSumMm")).toDouble();
+        d.windSpeedMaxKmh = dobj.value(QStringLiteral("windSpeedMaxKmh")).toDouble();
+        d.uvIndexMax = dobj.value(QStringLiteral("uvIndexMax")).toDouble();
+        const QString sr = dobj.value(QStringLiteral("sunrise")).toString();
+        const QString ss = dobj.value(QStringLiteral("sunset")).toString();
+        if (!sr.isEmpty()) {
+            d.sunrise = QDateTime::fromString(sr, Qt::ISODate);
+        }
+        if (!ss.isEmpty()) {
+            d.sunset = QDateTime::fromString(ss, Qt::ISODate);
+        }
+        d.wmoCode = dobj.value(QStringLiteral("wmoCode")).toInt();
+        d.iconName = dobj.value(QStringLiteral("iconName")).toString(QStringLiteral("weather-clear"));
+        d.conditionText = dobj.value(QStringLiteral("conditionText")).toString();
+        b.daily.append(d);
+    }
+
+    return b;
 }
 
 } // namespace PlasmaCast

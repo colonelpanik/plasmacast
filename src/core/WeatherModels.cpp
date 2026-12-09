@@ -1,6 +1,7 @@
 #include "WeatherModels.h"
 
 #include <QLocale>
+#include <QTimeZone>
 #include <QtMath>
 #include <algorithm>
 
@@ -239,6 +240,7 @@ QVariant SavedLocationsModel::data(const QModelIndex &index, int role) const
         return {};
     }
     const LocationInfo &loc = m_locations.at(index.row());
+    const CityWeatherSummary sum = m_summaries.value(loc.id);
     switch (role) {
     case IdRole:
         return loc.id;
@@ -262,6 +264,18 @@ QVariant SavedLocationsModel::data(const QModelIndex &index, int role) const
         return index.row() == m_activeIndex;
     case LocationRole:
         return QVariant::fromValue(loc);
+    case HasWeatherRole:
+        return sum.valid;
+    case TempTextRole:
+        return sum.valid ? formatTempText(sum.temperatureC, true) : QStringLiteral("--°");
+    case TempShortRole:
+        return sum.valid ? formatTempText(sum.temperatureC, false) : QString();
+    case ConditionTextRole:
+        return sum.valid ? sum.conditionText : QString();
+    case IconNameRole:
+        return sum.valid ? sum.iconName : QStringLiteral("mark-location");
+    case LocalTimeTextRole:
+        return computeLocalTime(loc, sum);
     default:
         return {};
     }
@@ -281,7 +295,40 @@ QHash<int, QByteArray> SavedLocationsModel::roleNames() const
         {DisplayNameRole, QByteArrayLiteral("displayName")},
         {IsActiveRole, QByteArrayLiteral("isActive")},
         {LocationRole, QByteArrayLiteral("location")},
+        {HasWeatherRole, QByteArrayLiteral("hasWeather")},
+        {TempTextRole, QByteArrayLiteral("tempText")},
+        {TempShortRole, QByteArrayLiteral("tempShort")},
+        {ConditionTextRole, QByteArrayLiteral("conditionText")},
+        {IconNameRole, QByteArrayLiteral("iconName")},
+        {LocalTimeTextRole, QByteArrayLiteral("localTimeText")},
     };
+}
+
+QString SavedLocationsModel::formatTempText(double tempC, bool withUnit) const
+{
+    const int val = qRound(m_imperial ? WeatherUtils::celsiusToFahrenheit(tempC) : tempC);
+    if (!withUnit) {
+        return QStringLiteral("%1°").arg(val);
+    }
+    return QStringLiteral("%1°%2").arg(val).arg(m_imperial ? QStringLiteral("F") : QStringLiteral("C"));
+}
+
+QString SavedLocationsModel::computeLocalTime(const LocationInfo &loc, const CityWeatherSummary &sum) const
+{
+    QString tzId = loc.timezone.trimmed();
+    if ((tzId.isEmpty() || tzId == QStringLiteral("auto")) && !sum.timezone.isEmpty()) {
+        tzId = sum.timezone;
+    }
+    const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
+    if (!tzId.isEmpty() && tzId != QStringLiteral("auto")) {
+        const QTimeZone tz(tzId.toUtf8());
+        if (tz.isValid()) {
+            return nowUtc.toTimeZone(tz).toString(QStringLiteral("HH:mm"));
+        }
+    }
+    // Graceful solar-longitude fallback if timezone wasn't resolved yet
+    const int approxOffsetSecs = qRound(loc.longitude / 15.0) * 3600;
+    return nowUtc.toOffsetFromUtc(approxOffsetSecs).toString(QStringLiteral("HH:mm"));
 }
 
 void SavedLocationsModel::setLocations(const QVector<LocationInfo> &locations, int activeIndex)
@@ -291,6 +338,86 @@ void SavedLocationsModel::setLocations(const QVector<LocationInfo> &locations, i
     m_activeIndex = activeIndex;
     endResetModel();
     Q_EMIT dataUpdated();
+}
+
+void SavedLocationsModel::setImperial(bool imperial)
+{
+    if (m_imperial == imperial) {
+        return;
+    }
+    m_imperial = imperial;
+    if (!m_locations.isEmpty()) {
+        Q_EMIT dataChanged(index(0), index(rowCount() - 1), {TempTextRole, TempShortRole});
+    }
+    Q_EMIT dataUpdated();
+}
+
+void SavedLocationsModel::setSummary(const QString &locationId, const CityWeatherSummary &summary)
+{
+    if (locationId.isEmpty() || !summary.valid) {
+        return;
+    }
+    m_summaries.insert(locationId, summary);
+    for (int i = 0; i < m_locations.size(); ++i) {
+        if (m_locations.at(i).id == locationId) {
+            const QModelIndex idx = index(i);
+            Q_EMIT dataChanged(idx, idx,
+                               {HasWeatherRole, TempTextRole, TempShortRole,
+                                ConditionTextRole, IconNameRole, LocalTimeTextRole});
+        }
+    }
+    Q_EMIT dataUpdated();
+}
+
+void SavedLocationsModel::setSummaries(const QHash<QString, CityWeatherSummary> &summaries)
+{
+    if (summaries.isEmpty()) {
+        return;
+    }
+    for (auto it = summaries.constBegin(); it != summaries.constEnd(); ++it) {
+        if (it.value().valid) {
+            m_summaries.insert(it.key(), it.value());
+        }
+    }
+    if (!m_locations.isEmpty()) {
+        Q_EMIT dataChanged(index(0), index(rowCount() - 1),
+                           {HasWeatherRole, TempTextRole, TempShortRole,
+                            ConditionTextRole, IconNameRole, LocalTimeTextRole});
+    }
+    Q_EMIT dataUpdated();
+}
+
+void SavedLocationsModel::refreshLocalTimes()
+{
+    if (!m_locations.isEmpty()) {
+        Q_EMIT dataChanged(index(0), index(rowCount() - 1), {LocalTimeTextRole});
+    }
+}
+
+QVariantList SavedLocationsModel::mapPins() const
+{
+    QVariantList list;
+    list.reserve(m_locations.size());
+    for (int i = 0; i < m_locations.size(); ++i) {
+        const LocationInfo &loc = m_locations.at(i);
+        const CityWeatherSummary sum = m_summaries.value(loc.id);
+        list.append(QVariantMap{
+            {QStringLiteral("index"), i},
+            {QStringLiteral("id"), loc.id},
+            {QStringLiteral("name"), loc.name},
+            {QStringLiteral("displayName"), loc.displayName()},
+            {QStringLiteral("lat"), loc.latitude},
+            {QStringLiteral("lon"), loc.longitude},
+            {QStringLiteral("isActive"), i == m_activeIndex},
+            {QStringLiteral("hasWeather"), sum.valid},
+            {QStringLiteral("tempShort"), sum.valid ? formatTempText(sum.temperatureC, false) : QString()},
+            {QStringLiteral("tempText"), sum.valid ? formatTempText(sum.temperatureC, true) : QString()},
+            {QStringLiteral("conditionText"), sum.valid ? sum.conditionText : QString()},
+            {QStringLiteral("iconName"), sum.valid ? sum.iconName : QStringLiteral("mark-location")},
+            {QStringLiteral("localTimeText"), computeLocalTime(loc, sum)},
+        });
+    }
+    return list;
 }
 
 } // namespace PlasmaCast
