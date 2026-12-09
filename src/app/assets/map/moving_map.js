@@ -38,7 +38,9 @@
     layerMode: "radar",
     layerKind: "radar", // "radar" | "overlay" | "weatherGrid" | "aqGrid"
     radarTpl: "",
+    radarExtraTpls: [],
     lastReadyRadarTpl: "",
+    lastReadyExtraTpls: [],
     radarMaxZoom: 7,
     radarCooldownUntil: 0,
     radarConsecutiveErrors: 0,
@@ -961,21 +963,44 @@
         const ready = drawTileLayer(null, state.radarTpl, state.radarMaxZoom, state.radarOpacity, false, () => {
           state.dirtyRadar = true;
         }, false, true);
-        if (ready || !state.lastReadyRadarTpl) {
+        const extras = Array.isArray(state.radarExtraTpls) ? state.radarExtraTpls : [];
+        let extrasReady = true;
+        for (let i = 0; i < extras.length; i++) {
+          if (!drawTileLayer(null, extras[i], state.radarMaxZoom, 1.0, false, () => {
+            state.dirtyRadar = true;
+          }, false, true)) {
+            extrasReady = false;
+          }
+        }
+        const allReady = ready && extrasReady;
+        if (allReady || !state.lastReadyRadarTpl) {
           drawTileLayer(radarCtx, state.radarTpl, state.radarMaxZoom, state.radarOpacity, true, () => {
             state.dirtyRadar = true;
           }, false, true);
-          if (ready) {
+          const extraAlpha = Math.min(1.0, state.radarOpacity + 0.25);
+          for (let i = 0; i < extras.length; i++) {
+            drawTileLayer(radarCtx, extras[i], state.radarMaxZoom, extraAlpha, false, () => {
+              state.dirtyRadar = true;
+            }, false, true);
+          }
+          if (allReady) {
             state.lastReadyRadarTpl = state.radarTpl;
+            state.lastReadyExtraTpls = extras.slice();
           }
         } else {
           drawTileLayer(radarCtx, state.lastReadyRadarTpl, state.radarMaxZoom, state.radarOpacity, true, () => {}, false, true);
+          const prevExtras = Array.isArray(state.lastReadyExtraTpls) ? state.lastReadyExtraTpls : [];
+          const extraAlpha = Math.min(1.0, state.radarOpacity + 0.25);
+          for (let i = 0; i < prevExtras.length; i++) {
+            drawTileLayer(radarCtx, prevExtras[i], state.radarMaxZoom, extraAlpha, false, () => {}, false, true);
+          }
         }
       } else if (!state.mapVisible) {
         // Skip fetching while hidden
       } else {
         radarCtx.clearRect(0, 0, state.width, state.height);
         state.lastReadyRadarTpl = "";
+        state.lastReadyExtraTpls = [];
       }
     }
 
@@ -1067,6 +1092,7 @@
     state.layerMode = cfg.layerMode || "radar";
     state.layerKind = cfg.layerKind || "radar";
     state.radarTpl = cfg.radarTileUrlTemplate || "";
+    state.radarExtraTpls = Array.isArray(cfg.radarExtraTileUrlTemplates) ? cfg.radarExtraTileUrlTemplates : [];
     state.radarMaxZoom = cfg.radarMaxNativeZoom || 7;
     state.radarOpacity = cfg.radarOpacity || 0.72;
     state.radarAttr = cfg.radarAttribution || "";
@@ -1102,6 +1128,7 @@
         state.gridData = null;
         state.aqGridData = null;
         state.lastReadyRadarTpl = "";
+        state.lastReadyExtraTpls = [];
         markAllDirty();
         scheduleGridFetch(true);
       });
@@ -1113,6 +1140,7 @@
         applyConfig(cfg || bridge);
         if (prevMode !== state.layerMode || prevAttr !== state.radarAttr) {
           state.lastReadyRadarTpl = "";
+          state.lastReadyExtraTpls = [];
           state.radarCooldownUntil = 0;
           state.radarConsecutiveErrors = 0;
         }
@@ -1123,13 +1151,15 @@
         }
       });
 
-      bridge.radarFrameChanged.connect((tpl, maxZ, opacity, attr) => {
+      bridge.radarFrameChanged.connect((tpl, extraTpls, maxZ, opacity, attr) => {
         if (state.radarAttr !== attr) {
           state.radarCooldownUntil = 0;
           state.radarConsecutiveErrors = 0;
           state.lastReadyRadarTpl = "";
+          state.lastReadyExtraTpls = [];
         }
         state.radarTpl = tpl;
+        state.radarExtraTpls = Array.isArray(extraTpls) ? extraTpls : [];
         state.radarMaxZoom = maxZ;
         state.radarOpacity = opacity;
         state.radarAttr = attr;

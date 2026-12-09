@@ -19,6 +19,7 @@ struct RadarFrame {
     QDateTime timestampUtc;
     QString label;
     QString tileUrlTemplate;
+    QStringList extraTileUrlTemplates;
     int maxNativeZoom = 7;
     QString source;
 };
@@ -115,6 +116,9 @@ public:
     static QVector<RadarFrame> buildWaqiAirQualityFrames(const QDateTime &nowUtc);
     static QVector<RadarFrame> buildDwdEuropeFrames(const QDateTime &nowUtc);
     static QVector<RadarFrame> buildGeoMetCanadaFrames(const QDateTime &nowUtc);
+    static QVector<RadarFrame> buildGeoMetGdpsFrames(const QString &wmsLayer,
+                                                     const QDateTime &nowUtc,
+                                                     const QStringList &extraWmsLayers = {});
     static QVector<RadarFrame> buildOwmLayerFrames(const QString &layer,
                                                    const QString &apiKey,
                                                    const QDateTime &nowUtc);

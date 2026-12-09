@@ -44,6 +44,12 @@ Kirigami.Page {
         }
     }
 
+    function isForecastOverlay(layerId) {
+        return layerId === "snow" || layerId === "precip" || layerId === "pressure"
+            || layerId === "humidity" || layerId === "temp" || layerId === "clouds"
+            || layerId === "gusts" || layerId === "uv"
+    }
+
     function selectLayer(layerId, layerKind) {
         activeLayer = layerId
         activeLayerKind = layerKind
@@ -58,7 +64,7 @@ Kirigami.Page {
         }
         if (layerKind === "overlay" && controller) {
             overlayFramesList = controller.overlayFramesForLayer(layerId)
-            overlayFrameIndex = Math.max(0, overlayFramesList.length - 1)
+            overlayFrameIndex = isForecastOverlay(layerId) ? 0 : Math.max(0, overlayFramesList.length - 1)
         }
     }
 
@@ -73,7 +79,7 @@ Kirigami.Page {
                 found = true
                 if (activeLayerKind === "overlay" && controller) {
                     overlayFramesList = controller.overlayFramesForLayer(activeLayer)
-                    overlayFrameIndex = Math.max(0, overlayFramesList.length - 1)
+                    overlayFrameIndex = isForecastOverlay(activeLayer) ? 0 : Math.max(0, overlayFramesList.length - 1)
                 }
                 break
             }
@@ -112,7 +118,8 @@ Kirigami.Page {
         onTriggered: {
             if (root.isOverlayLayer && root.controller) {
                 root.overlayFramesList = root.controller.overlayFramesForLayer(root.activeLayer)
-                root.overlayFrameIndex = Math.max(0, root.overlayFramesList.length - 1)
+                root.overlayFrameIndex = root.isForecastOverlay(root.activeLayer)
+                    ? 0 : Math.max(0, root.overlayFramesList.length - 1)
             }
         }
     }
@@ -162,7 +169,8 @@ Kirigami.Page {
                 controller.radarModel.refresh()
                 if (root.isOverlayLayer) {
                     root.overlayFramesList = controller.overlayFramesForLayer(root.activeLayer)
-                    root.overlayFrameIndex = Math.max(0, root.overlayFramesList.length - 1)
+                    root.overlayFrameIndex = root.isForecastOverlay(root.activeLayer)
+                        ? 0 : Math.max(0, root.overlayFramesList.length - 1)
                 }
             }
         }
@@ -183,6 +191,8 @@ Kirigami.Page {
             overlayOpacity: root.forecastOpacity
             overlayTileUrlTemplate: root.overlayFramesList && root.overlayFrameIndex >= 0 && root.overlayFrameIndex < root.overlayFramesList.length
                 ? root.overlayFramesList[root.overlayFrameIndex].tileUrlTemplate : ""
+            overlayExtraTileUrlTemplates: root.overlayFramesList && root.overlayFrameIndex >= 0 && root.overlayFrameIndex < root.overlayFramesList.length && root.overlayFramesList[root.overlayFrameIndex].extraTileUrlTemplates
+                ? root.overlayFramesList[root.overlayFrameIndex].extraTileUrlTemplates : []
             overlayMaxNativeZoom: root.overlayFramesList && root.overlayFrameIndex >= 0 && root.overlayFrameIndex < root.overlayFramesList.length
                 ? root.overlayFramesList[root.overlayFrameIndex].maxNativeZoom : 11
             overlayAttribution: root.controller ? root.controller.overlayAttributionForLayer(root.activeLayer) : ""
@@ -487,17 +497,21 @@ Kirigami.Page {
                     }
                 }
 
-                // Open-Meteo Rain Forecast heatmap gradient (matches PRECIP_STOPS in moving_map.js)
+                // MSC GeoMet GDPS 15km Precipitation Rate official gradient (0.05..50+ mm/h)
                 Rectangle {
                     visible: root.activeLayer === "precip"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#4cc9f0" }
-                        GradientStop { position: 0.28; color: "#3a86ff" }
-                        GradientStop { position: 0.58; color: "#ffbe0b" }
-                        GradientStop { position: 0.80; color: "#fb5607" }
-                        GradientStop { position: 1.0; color: "#d90429" }
+                        GradientStop { position: 0.00; color: "#00007f" }
+                        GradientStop { position: 0.16; color: "#0000e7" }
+                        GradientStop { position: 0.30; color: "#0078ff" }
+                        GradientStop { position: 0.44; color: "#19fce4" }
+                        GradientStop { position: 0.58; color: "#98fd65" }
+                        GradientStop { position: 0.72; color: "#fde400" }
+                        GradientStop { position: 0.84; color: "#fd6500" }
+                        GradientStop { position: 0.94; color: "#e60000" }
+                        GradientStop { position: 1.00; color: "#7f0000" }
                     }
                 }
 
@@ -554,9 +568,9 @@ Kirigami.Page {
                     }
                 }
 
-                // Wind / Gusts gradient
+                // Wind Streamlines gradient (Open-Meteo animated particles)
                 Rectangle {
-                    visible: root.activeLayer === "wind" || root.activeLayer === "gusts"
+                    visible: root.activeLayer === "wind"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -568,82 +582,123 @@ Kirigami.Page {
                     }
                 }
 
-                // Temperature gradient
+                // MSC GeoMet GDPS 15km Wind Gusts official gradient (15..63+ kt = 28..117+ km/h)
+                Rectangle {
+                    visible: root.activeLayer === "gusts"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#cbe4fe" }
+                        GradientStop { position: 0.18; color: "#97fa97" }
+                        GradientStop { position: 0.34; color: "#fefdcb" }
+                        GradientStop { position: 0.50; color: "#fecb0f" }
+                        GradientStop { position: 0.66; color: "#fe9833" }
+                        GradientStop { position: 0.80; color: "#ff0000" }
+                        GradientStop { position: 0.92; color: "#b300b3" }
+                        GradientStop { position: 1.00; color: "#111111" }
+                    }
+                }
+
+                // MSC GeoMet GDPS 15km 2m Air Temperature official gradient (-40..+40 °C)
                 Rectangle {
                     visible: root.activeLayer === "temp"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.00; color: "#3b28b2" }
-                        GradientStop { position: 0.24; color: "#3082f5" }
-                        GradientStop { position: 0.40; color: "#2eccdb" }
-                        GradientStop { position: 0.56; color: "#3ece76" }
-                        GradientStop { position: 0.71; color: "#facc15" }
-                        GradientStop { position: 0.84; color: "#f97316" }
-                        GradientStop { position: 1.00; color: "#dc2626" }
+                        GradientStop { position: 0.00; color: "#00008a" }
+                        GradientStop { position: 0.18; color: "#001af4" }
+                        GradientStop { position: 0.32; color: "#00cefd" }
+                        GradientStop { position: 0.45; color: "#71fc86" }
+                        GradientStop { position: 0.58; color: "#fef600" }
+                        GradientStop { position: 0.72; color: "#fd6000" }
+                        GradientStop { position: 0.86; color: "#ce0000" }
+                        GradientStop { position: 1.00; color: "#6d0000" }
                     }
                 }
 
-                // Pressure gradient
+                // MSC GeoMet GDPS 15km Sea-Level Pressure official gradient (940..1080 hPa)
                 Rectangle {
                     visible: root.activeLayer === "pressure"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.00; color: "#6d28d9" }
-                        GradientStop { position: 0.28; color: "#3b82f6" }
-                        GradientStop { position: 0.52; color: "#14b8a6" }
-                        GradientStop { position: 0.72; color: "#84cc16" }
-                        GradientStop { position: 0.88; color: "#f59e0b" }
-                        GradientStop { position: 1.00; color: "#dc2626" }
+                        GradientStop { position: 0.00; color: "#000086" }
+                        GradientStop { position: 0.18; color: "#0004da" }
+                        GradientStop { position: 0.32; color: "#006cfd" }
+                        GradientStop { position: 0.46; color: "#24fcd9" }
+                        GradientStop { position: 0.58; color: "#d9fd24" }
+                        GradientStop { position: 0.72; color: "#fc7301" }
+                        GradientStop { position: 0.86; color: "#da0500" }
+                        GradientStop { position: 1.00; color: "#950000" }
                     }
                 }
 
-                // Snowfall gradient (matches SNOW_STOPS in moving_map.js)
+                // MSC GeoMet GDPS 15km Hourly Snowfall official gradient (0.1..100+ cm)
                 Rectangle {
                     visible: root.activeLayer === "snow"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.00; color: "#bae6fd" }
-                        GradientStop { position: 0.25; color: "#60a5fa" }
-                        GradientStop { position: 0.50; color: "#818cf8" }
-                        GradientStop { position: 0.75; color: "#c084fc" }
-                        GradientStop { position: 1.00; color: "#e879f9" }
+                        GradientStop { position: 0.00; color: "#00009e" }
+                        GradientStop { position: 0.18; color: "#001efd" }
+                        GradientStop { position: 0.34; color: "#00c8fd" }
+                        GradientStop { position: 0.48; color: "#60fc9d" }
+                        GradientStop { position: 0.62; color: "#eafd13" }
+                        GradientStop { position: 0.76; color: "#fd8800" }
+                        GradientStop { position: 0.88; color: "#f10d00" }
+                        GradientStop { position: 1.00; color: "#9e0000" }
                     }
                 }
 
-                // Clouds gradient
+                // MSC GeoMet GDPS 15km Total Cloud Cover official gradient (0..100%)
                 Rectangle {
                     visible: root.activeLayer === "clouds"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#1e293b" }
-                        GradientStop { position: 0.35; color: "#64748b" }
-                        GradientStop { position: 0.7; color: "#cbd5e1" }
-                        GradientStop { position: 1.0; color: "#f8fafc" }
+                        GradientStop { position: 0.0; color: "#202020" }
+                        GradientStop { position: 0.33; color: "#575757" }
+                        GradientStop { position: 0.66; color: "#989898" }
+                        GradientStop { position: 1.0; color: "#f5f5f5" }
                     }
                 }
 
-                // Humidity gradient
+                // MSC GeoMet GDPS 15km 2m Relative Humidity official gradient (0..100%)
                 Rectangle {
                     visible: root.activeLayer === "humidity"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#d97706" }
-                        GradientStop { position: 0.3; color: "#facc15" }
-                        GradientStop { position: 0.55; color: "#2dd4bf" }
-                        GradientStop { position: 0.8; color: "#38bdf8" }
-                        GradientStop { position: 1.0; color: "#2563eb" }
+                        GradientStop { position: 0.00; color: "#0000e2" }
+                        GradientStop { position: 0.22; color: "#009afd" }
+                        GradientStop { position: 0.42; color: "#4afcb3" }
+                        GradientStop { position: 0.58; color: "#e7fe17" }
+                        GradientStop { position: 0.74; color: "#fd7a00" }
+                        GradientStop { position: 0.88; color: "#e00000" }
+                        GradientStop { position: 1.00; color: "#740000" }
                     }
                 }
 
-                // UV / AQI gradient
+                // MSC GeoMet GDPS 15km UV Index official gradient (1..21)
                 Rectangle {
-                    visible: root.activeLayer === "uv" || root.activeLayer === "aqi"
+                    visible: root.activeLayer === "uv"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#96d600" }
+                        GradientStop { position: 0.22; color: "#fbe200" }
+                        GradientStop { position: 0.40; color: "#fe8100" }
+                        GradientStop { position: 0.54; color: "#be0d3e" }
+                        GradientStop { position: 0.70; color: "#794cb5" }
+                        GradientStop { position: 0.86; color: "#a67ae3" }
+                        GradientStop { position: 1.00; color: "#ebbefe" }
+                    }
+                }
+
+                // WAQI Air Quality gradient (US EPA AQI)
+                Rectangle {
+                    visible: root.activeLayer === "aqi"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -708,14 +763,14 @@ Kirigami.Page {
                             case "us_alerts": return ["Advisory", "Watch", "Warning"]
                             case "fires": return ["0", "50", "100", "150", "200", "255+"]
                             case "wind": return imp ? ["0", "8", "16", "27", "40+"] : ["0", "13", "25", "43", "65+"]
-                            case "gusts": return imp ? ["0", "12", "28", "44", "62+"] : ["0", "20", "45", "70", "100+"]
-                            case "temp": return imp ? ["-4°", "23°", "52°", "79°", "108°"] : ["-20°", "-5°", "11°", "26°", "42°"]
-                            case "pressure": return ["975 L", "995", "1013", "1030", "1042 H"]
-                            case "clouds": return ["Clear", "25%", "60%", "Overcast"]
-                            case "precip": return imp ? ["0.01", "0.04", "0.16", "0.4", "0.8+"] : ["0.2", "1", "4", "10", "20+"]
-                            case "snow": return imp ? ["0.02", "0.1", "0.3", "0.6", "1.2+"] : ["0.05", "0.25", "0.7", "1.5", "3+"]
+                            case "gusts": return imp ? ["17", "29", "46", "63", "72+"] : ["28", "46", "74", "102", "117+"]
+                            case "temp": return imp ? ["-40°", "-4°", "32°", "68°", "104°"] : ["-40°", "-20°", "0°", "20°", "40°"]
+                            case "pressure": return ["940 L", "975", "1013", "1045", "1080 H"]
+                            case "clouds": return ["0% Clear", "30%", "60%", "100% Overcast"]
+                            case "precip": return imp ? ["0.002", "0.02", "0.04", "0.2", "0.4", "2+"] : ["0.05", "0.5", "1", "5", "10", "50+"]
+                            case "snow": return imp ? ["0.04", "0.2", "1.0", "4", "10", "40+"] : ["0.1", "0.5", "2.5", "10", "25", "100+"]
                             case "humidity": return ["10% Dry", "35%", "60%", "80%", "100%"]
-                            case "uv": return ["1 Low", "3 Mod", "6 High", "8 V.Hi", "11+"]
+                            case "uv": return ["1 Low", "4 Mod", "7 High", "10 V.Hi", "14+ Ext"]
                             case "aqi": return ["0 Good", "50 Mod", "100 USG", "150 Unh", "200+ Haz"]
                             case "dust": return legendCard.inEumetsatDisk
                                 ? ["Clear Sky", "Clouds", "Thin Dust", "Dust Plume"]
@@ -866,7 +921,8 @@ Kirigami.Page {
                         icon.name: "view-refresh"
                         onClicked: {
                             root.overlayFramesList = root.controller.overlayFramesForLayer(root.activeLayer)
-                            root.overlayFrameIndex = Math.max(0, root.overlayFramesList.length - 1)
+                            root.overlayFrameIndex = root.isForecastOverlay(root.activeLayer)
+                                ? 0 : Math.max(0, root.overlayFramesList.length - 1)
                         }
                     }
                 }

@@ -837,6 +837,50 @@ QVector<RadarFrame> RadarTimelineModel::buildGeoMetCanadaFrames(const QDateTime 
     return frames;
 }
 
+QVector<RadarFrame> RadarTimelineModel::buildGeoMetGdpsFrames(const QString &wmsLayer,
+                                                              const QDateTime &nowUtc,
+                                                              const QStringList &extraWmsLayers)
+{
+    // MSC GeoMet GDPS 15 km Global model publishes hourly (PT1H) forecast WMS tiles
+    // for the next 72+ hours worldwide — zero API key, pre-rendered raster tiles.
+    const qint64 secs = nowUtc.toSecsSinceEpoch();
+    const qint64 aligned = (secs / 3600) * 3600;
+    const QDateTime startUtc = QDateTime::fromSecsSinceEpoch(aligned, QTimeZone::utc());
+
+    auto makeUrl = [](const QString &layer, const QString &iso) {
+        return QStringLiteral(
+                   "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0"
+                   "&REQUEST=GetMap&LAYERS=%1&STYLES=&CRS=EPSG:3857"
+                   "&BBOX={bbox3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png"
+                   "&TRANSPARENT=TRUE&TIME=%2")
+            .arg(layer, iso);
+    };
+
+    QVector<RadarFrame> frames;
+    frames.reserve(24);
+    for (int h = 0; h < 24; ++h) {
+        const QDateTime ts = startUtc.addSecs(h * 3600);
+        const QString iso = ts.toString(QStringLiteral("yyyy-MM-dd'T'HH:00:00'Z'"));
+        const QString localHhmm = ts.toLocalTime().toString(QStringLiteral("HH:mm"));
+
+        RadarFrame f;
+        f.timestampUtc = ts;
+        f.label = (h == 0)
+            ? QStringLiteral("Now (%1)").arg(localHhmm)
+            : QStringLiteral("+%1h (%2)").arg(h).arg(localHhmm);
+        f.tileUrlTemplate = makeUrl(wmsLayer, iso);
+        for (const QString &extra : extraWmsLayers) {
+            if (!extra.isEmpty()) {
+                f.extraTileUrlTemplates.append(makeUrl(extra, iso));
+            }
+        }
+        f.maxNativeZoom = 10;
+        f.source = QStringLiteral("geomet_gdps");
+        frames.append(f);
+    }
+    return frames;
+}
+
 QVector<RadarFrame> RadarTimelineModel::buildOwmLayerFrames(const QString &layer,
                                                             const QString &apiKey,
                                                             const QDateTime &nowUtc)

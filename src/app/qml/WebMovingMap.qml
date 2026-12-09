@@ -13,6 +13,7 @@ Item {
     property int forecastFrameIndex: 0
     property double overlayOpacity: 0.78
     property string overlayTileUrlTemplate: ""
+    property var overlayExtraTileUrlTemplates: []
     property int overlayMaxNativeZoom: 11
     property string overlayAttribution: ""
 
@@ -27,6 +28,13 @@ Item {
             return root.overlayTileUrlTemplate
         }
         return root.controller && root.controller.radarModel ? root.controller.radarModel.currentTileUrlTemplate : ""
+    }
+
+    function currentExtraTileTpls() {
+        if (root.layerKind === "overlay" && root.overlayExtraTileUrlTemplates) {
+            return root.overlayExtraTileUrlTemplates
+        }
+        return []
     }
 
     function currentTileMaxZoom() {
@@ -61,6 +69,7 @@ Item {
         property string layerMode: root.layerMode
         property string layerKind: root.layerKind
         property string radarTileUrlTemplate: root.currentTileTpl()
+        property var radarExtraTileUrlTemplates: root.currentExtraTileTpls()
         property int radarMaxNativeZoom: root.currentTileMaxZoom()
         property double radarOpacity: root.currentTileOpacity()
         property string radarAttribution: root.currentTileAttribution()
@@ -73,7 +82,7 @@ Item {
 
         signal cityChanged(double lat, double lon, string name)
         signal visualConfigChanged(var config)
-        signal radarFrameChanged(string tpl, int maxZoom, double opacity, string attr)
+        signal radarFrameChanged(string tpl, var extraTpls, int maxZoom, double opacity, string attr)
         signal forecastFrameChanged(int idx)
         signal gridPayloadReceived(var grid)
         signal aqGridPayloadReceived(var grid)
@@ -108,6 +117,7 @@ Item {
             layerMode: root.layerMode,
             layerKind: root.layerKind,
             radarTileUrlTemplate: root.currentTileTpl(),
+            radarExtraTileUrlTemplates: root.currentExtraTileTpls(),
             radarMaxNativeZoom: root.currentTileMaxZoom(),
             radarOpacity: root.currentTileOpacity(),
             radarAttribution: root.currentTileAttribution(),
@@ -125,6 +135,16 @@ Item {
     onOverlayTileUrlTemplateChanged: {
         if (root.layerKind === "overlay") {
             mapBridge.radarFrameChanged(root.overlayTileUrlTemplate,
+                                        root.overlayExtraTileUrlTemplates || [],
+                                        root.overlayMaxNativeZoom,
+                                        root.overlayOpacity,
+                                        root.overlayAttribution)
+        }
+    }
+    onOverlayExtraTileUrlTemplatesChanged: {
+        if (root.layerKind === "overlay") {
+            mapBridge.radarFrameChanged(root.overlayTileUrlTemplate,
+                                        root.overlayExtraTileUrlTemplates || [],
                                         root.overlayMaxNativeZoom,
                                         root.overlayOpacity,
                                         root.overlayAttribution)
@@ -161,6 +181,7 @@ Item {
         function onCurrentFrameChanged() {
             if (root.layerKind === "radar") {
                 mapBridge.radarFrameChanged(root.currentTileTpl(),
+                                            [],
                                             root.currentTileMaxZoom(),
                                             root.currentTileOpacity(),
                                             root.currentTileAttribution())
@@ -169,6 +190,7 @@ Item {
         function onOpacityChanged() {
             if (root.layerKind === "radar") {
                 mapBridge.radarFrameChanged(root.currentTileTpl(),
+                                            [],
                                             root.currentTileMaxZoom(),
                                             root.currentTileOpacity(),
                                             root.currentTileAttribution())
@@ -177,6 +199,7 @@ Item {
         function onSourceChanged() {
             if (root.layerKind === "radar") {
                 mapBridge.radarFrameChanged(root.currentTileTpl(),
+                                            [],
                                             root.currentTileMaxZoom(),
                                             root.currentTileOpacity(),
                                             root.currentTileAttribution())

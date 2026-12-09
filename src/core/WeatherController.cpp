@@ -239,14 +239,14 @@ QVariantList WeatherController::availableMapLayers() const
     }
 
     layers.append(makeLayer(QStringLiteral("wind"), QStringLiteral("Wind"), QStringLiteral("weather-windy"), QStringLiteral("weatherGrid"), true));
-    layers.append(makeLayer(QStringLiteral("gusts"), QStringLiteral("Wind Gusts"), QStringLiteral("weather-windy"), QStringLiteral("weatherGrid"), true));
-    layers.append(makeLayer(QStringLiteral("temp"), QStringLiteral("Temperature"), QStringLiteral("thermometer"), QStringLiteral("weatherGrid"), true));
-    layers.append(makeLayer(QStringLiteral("pressure"), QStringLiteral("Pressure & Isobars"), QStringLiteral("speedometer"), QStringLiteral("weatherGrid"), true));
-    layers.append(makeLayer(QStringLiteral("clouds"), QStringLiteral("Clouds"), QStringLiteral("weather-clouds"), QStringLiteral("weatherGrid"), true));
-    layers.append(makeLayer(QStringLiteral("precip"), QStringLiteral("24h Rain"), QStringLiteral("raindrop"), QStringLiteral("weatherGrid"), true));
-    layers.append(makeLayer(QStringLiteral("snow"), QStringLiteral("Snowfall"), QStringLiteral("weather-snow"), QStringLiteral("weatherGrid"), true));
-    layers.append(makeLayer(QStringLiteral("humidity"), QStringLiteral("Humidity"), QStringLiteral("raindrop"), QStringLiteral("weatherGrid"), true));
-    layers.append(makeLayer(QStringLiteral("uv"), QStringLiteral("UV Index"), QStringLiteral("weather-clear"), QStringLiteral("weatherGrid"), true));
+    layers.append(makeLayer(QStringLiteral("gusts"), QStringLiteral("Wind Gusts"), QStringLiteral("weather-windy"), QStringLiteral("overlay"), true));
+    layers.append(makeLayer(QStringLiteral("temp"), QStringLiteral("Temperature"), QStringLiteral("thermometer"), QStringLiteral("overlay"), true));
+    layers.append(makeLayer(QStringLiteral("pressure"), QStringLiteral("Pressure & Isobars"), QStringLiteral("speedometer"), QStringLiteral("overlay"), true));
+    layers.append(makeLayer(QStringLiteral("clouds"), QStringLiteral("Clouds"), QStringLiteral("weather-clouds"), QStringLiteral("overlay"), true));
+    layers.append(makeLayer(QStringLiteral("precip"), QStringLiteral("24h Rain"), QStringLiteral("raindrop"), QStringLiteral("overlay"), true));
+    layers.append(makeLayer(QStringLiteral("snow"), QStringLiteral("Snowfall"), QStringLiteral("weather-snow"), QStringLiteral("overlay"), true));
+    layers.append(makeLayer(QStringLiteral("humidity"), QStringLiteral("Humidity"), QStringLiteral("raindrop"), QStringLiteral("overlay"), true));
+    layers.append(makeLayer(QStringLiteral("uv"), QStringLiteral("UV Index"), QStringLiteral("weather-clear"), QStringLiteral("overlay"), true));
     layers.append(makeLayer(QStringLiteral("aqi"), QStringLiteral("Air Quality"), QStringLiteral("weather-mist"), QStringLiteral("overlay"), true));
     layers.append(makeLayer(QStringLiteral("dust"), QStringLiteral("Dust Plumes"), QStringLiteral("weather-fog"), QStringLiteral("overlay"), true));
 
@@ -283,6 +283,25 @@ QVariantList WeatherController::overlayFramesForLayer(const QString &layerId) co
         frames = inEumetsatDisk
             ? RadarTimelineModel::buildEumetsatDustRgbFrames(nowUtc)
             : RadarTimelineModel::buildNasaAodDustFrames(nowUtc);
+    } else if (layerId == QStringLiteral("snow")) {
+        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_Snow-Accum1h"), nowUtc);
+    } else if (layerId == QStringLiteral("precip")) {
+        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_PrecipRate"), nowUtc);
+    } else if (layerId == QStringLiteral("pressure")) {
+        frames = RadarTimelineModel::buildGeoMetGdpsFrames(
+            QStringLiteral("GDPS_15km_Pressure_MSL"),
+            nowUtc,
+            {QStringLiteral("GDPS_15km_Pressure_MSL-Contour"), QStringLiteral("GDPS_15km_HighLowPressure_MSL")});
+    } else if (layerId == QStringLiteral("humidity")) {
+        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_RelativeHumidity_2m"), nowUtc);
+    } else if (layerId == QStringLiteral("temp")) {
+        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_AirTemp_2m"), nowUtc);
+    } else if (layerId == QStringLiteral("clouds")) {
+        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_TotalCloudCover"), nowUtc);
+    } else if (layerId == QStringLiteral("gusts")) {
+        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_WindGust_10m"), nowUtc);
+    } else if (layerId == QStringLiteral("uv")) {
+        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_UVIndex"), nowUtc);
     } else if (layerId == QStringLiteral("satellite")) {
         const double lon = loc.longitude;
         if (lon >= -55.0 && lon <= 55.0) {
@@ -303,6 +322,7 @@ QVariantList WeatherController::overlayFramesForLayer(const QString &layerId) co
             {QStringLiteral("timestamp"), f.timestampUtc.toSecsSinceEpoch()},
             {QStringLiteral("label"), f.label},
             {QStringLiteral("tileUrlTemplate"), f.tileUrlTemplate},
+            {QStringLiteral("extraTileUrlTemplates"), f.extraTileUrlTemplates},
             {QStringLiteral("maxNativeZoom"), f.maxNativeZoom},
         });
     }
@@ -312,6 +332,12 @@ QVariantList WeatherController::overlayFramesForLayer(const QString &layerId) co
 QString WeatherController::overlayAttributionForLayer(const QString &layerId) const
 {
     const LocationInfo loc = m_settings->activeLocation();
+    if (layerId == QStringLiteral("snow") || layerId == QStringLiteral("precip")
+        || layerId == QStringLiteral("pressure") || layerId == QStringLiteral("humidity")
+        || layerId == QStringLiteral("temp") || layerId == QStringLiteral("clouds")
+        || layerId == QStringLiteral("gusts") || layerId == QStringLiteral("uv")) {
+        return QStringLiteral("Forecast Model: MSC GeoMet GDPS 15km (Global, 1h)");
+    }
     if (layerId == QStringLiteral("lightning")) {
         return QStringLiteral("Lightning: EUMETSAT MTG LI (Europe/Africa, 5m)");
     }
