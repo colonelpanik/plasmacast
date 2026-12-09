@@ -101,18 +101,20 @@
 
   function snapGridStep(rawSpan, intervals) {
     const target = rawSpan / Math.max(1, intervals);
-    const niceSteps = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 6.0, 10.0, 15.0, 20.0, 30.0, 40.0];
+    // Strictly nested power-of-2 Earth lattice so coarser grid points are exact
+    // subsets of finer grid points (eliminates coordinate-shift morphing on zoom)
+    const niceSteps = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
     for (let i = 0; i < niceSteps.length; i++) {
       if (niceSteps[i] >= target) {
         return niceSteps[i];
       }
     }
-    return 40.0;
+    return 32.0;
   }
 
   function getGridRequestBounds(isAq) {
-    const rows = isAq ? 7 : 8;
-    const cols = isAq ? 9 : 10;
+    const rows = isAq ? 7 : 10;
+    const cols = isAq ? 9 : 12;
     const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
     const scale = TILE_SIZE * Math.pow(2, state.zoom);
     const halfH = state.height * 0.5;
@@ -122,20 +124,23 @@
     const rawLatSpan = Math.max(0.5, tl.lat - br.lat);
     const rawLonSpan = Math.max(0.5, (state.width / scale) * 360.0);
 
-    // Choose fixed geographic degree lattice step so sample points stay locked
-    // to exact Earth coordinates as you pan (eliminates hotspot morphing/aliasing)
-    const latStep = snapGridStep(rawLatSpan * 1.25, rows - 1);
-    const lonStep = snapGridStep(rawLonSpan * 1.25, cols - 1);
+    // Overscan 1.4x on a power-of-2 geographic lattice so sample points stay
+    // locked to exact Earth coordinates as you pan and zoom
+    const latStep = snapGridStep(rawLatSpan * 1.4, rows - 1);
+    const lonStep = snapGridStep(rawLonSpan * 1.4, cols - 1);
+
+    const maxLat = Math.floor(76.0 / latStep) * latStep;
+    const minLat = -maxLat;
 
     let north = Math.ceil((state.centerLat + latStep * (rows - 1) * 0.5) / latStep) * latStep;
     let south = north - latStep * (rows - 1);
-    if (north > 78.0) {
-      north = 78.0;
-      south = Math.max(-78.0, north - latStep * (rows - 1));
+    if (north > maxLat) {
+      north = maxLat;
+      south = Math.max(minLat, north - latStep * (rows - 1));
     }
-    if (south < -78.0) {
-      south = -78.0;
-      north = Math.min(78.0, south + latStep * (rows - 1));
+    if (south < minLat) {
+      south = minLat;
+      north = Math.min(maxLat, south + latStep * (rows - 1));
     }
 
     let west, east;
@@ -152,27 +157,33 @@
 
   function gridCoversViewport(grid, targetBounds) {
     if (!grid || !grid.frames || grid.frames.length === 0) return false;
-    // If zoom changed to a different lattice step, refetch at new resolution
+
     const curLatStep = (grid.north - grid.south) / Math.max(1, grid.rows - 1);
-    if (Math.abs(curLatStep - targetBounds.latStep) > targetBounds.latStep * 0.35) {
+    const curLonSpan = (typeof grid.lonSpan === "number" && grid.lonSpan > 0)
+      ? grid.lonSpan : (grid.east - grid.west);
+    const curLonStep = curLonSpan / Math.max(1, grid.cols - 1);
+
+    // Only refetch when zooming IN if the current grid is at least ~2x coarser
+    // than the target lattice step (and not already at max 0.25 deg resolution).
+    // When zooming OUT, keep the finer grid as long as it still covers the viewport!
+    if ((curLatStep > targetBounds.latStep * 1.9 && curLatStep > 0.26)
+        || (curLonStep > targetBounds.lonStep * 1.9 && curLonStep > 0.26)) {
       return false;
     }
+
     const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
     const scale = TILE_SIZE * Math.pow(2, state.zoom);
     const halfH = state.height * 0.5;
     const tl = worldToLatLon(c.x, Math.max(0, c.y - halfH), state.zoom);
     const br = worldToLatLon(c.x, Math.min(scale, c.y + halfH), state.zoom);
-    const visNorth = Math.min(77.5, tl.lat);
-    const visSouth = Math.max(-77.5, br.lat);
+    const visNorth = Math.min(75.5, tl.lat);
+    const visSouth = Math.max(-75.5, br.lat);
     if (visNorth > grid.north || visSouth < grid.south) return false;
 
     const rawLonSpan = (state.width / scale) * 360.0;
-    const gridLonSpan = (typeof grid.lonSpan === "number" && grid.lonSpan > 0)
-      ? grid.lonSpan : (grid.east - grid.west);
-    if (gridLonSpan >= 359.0) return true;
-    const visWest = state.centerLon - rawLonSpan * 0.5;
-    const visEast = state.centerLon + rawLonSpan * 0.5;
-    return visWest >= grid.west && visEast <= (grid.west + gridLonSpan);
+    if (curLonSpan >= 359.0) return true;
+    const dCenter = ((state.centerLon - grid.west) % 360 + 360) % 360;
+    return (dCenter - rawLonSpan * 0.5) >= 0 && (dCenter + rawLonSpan * 0.5) <= curLonSpan;
   }
 
   function tileToBbox3857(z, x, y) {
@@ -516,7 +527,6 @@
     const vals = new Float32Array((rows + 1) * (cols + 1));
 
     let minP = 2000, maxP = 0;
-    let minPos = null, maxPos = null;
 
     for (let r = 0; r <= rows; r++) {
       const sy = r * cell;
@@ -526,9 +536,9 @@
         const v = sampleGrid(grid, pressureArr, ll.lat, ll.lon);
         const val = v !== null ? v : NaN;
         vals[r * (cols + 1) + c] = val;
-        if (!Number.isNaN(val) && sx > 60 && sx < state.width - 60 && sy > 90 && sy < state.height - 90) {
-          if (val < minP) { minP = val; minPos = { x: sx, y: sy }; }
-          if (val > maxP) { maxP = val; maxPos = { x: sx, y: sy }; }
+        if (!Number.isNaN(val)) {
+          if (val < minP) minP = val;
+          if (val > maxP) maxP = val;
         }
       }
     }
@@ -583,30 +593,85 @@
       heatCtx.stroke();
     }
 
-    // Draw H / L synoptic markers if meaningful gradient exists
-    if (maxP - minP >= 2.0) {
-      if (maxPos) {
-        heatCtx.font = "800 22px system-ui, sans-serif";
-        heatCtx.fillStyle = "#38bdf8";
-        heatCtx.strokeStyle = "rgba(15,23,42,0.85)";
-        heatCtx.lineWidth = 3;
-        heatCtx.strokeText("H", maxPos.x - 8, maxPos.y + 8);
-        heatCtx.fillText("H", maxPos.x - 8, maxPos.y + 8);
-        heatCtx.font = "600 11px system-ui, sans-serif";
-        heatCtx.fillStyle = "#e2e8f0";
-        heatCtx.fillText(Math.round(maxP) + " hPa", maxPos.x - 22, maxPos.y + 22);
+    // Detect true synoptic High (H) and Low (L) pressure centers on the geographic grid
+    // (strict interior local extrema only — never fake-pin H/L to a sloping viewport edge!)
+    const gRows = grid.rows;
+    const gCols = grid.cols;
+    const latSpan = grid.north - grid.south;
+    const lonSpan = (typeof grid.lonSpan === "number" && grid.lonSpan > 0)
+      ? grid.lonSpan : (grid.east - grid.west);
+
+    const centers = [];
+    if (gRows >= 3 && gCols >= 3 && latSpan > 0 && lonSpan > 0) {
+      const atG = (r, c) => pressureArr[r * gCols + c];
+      for (let gr = 1; gr < gRows - 1; gr++) {
+        for (let gc = 1; gc < gCols - 1; gc++) {
+          const p = atG(gr, gc);
+          if (!Number.isFinite(p)) continue;
+          let isMax = true;
+          let isMin = true;
+          let nSum = 0;
+          let nMin = 9999;
+          let nMax = -9999;
+          for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+              if (dr === 0 && dc === 0) continue;
+              const nv = atG(gr + dr, gc + dc);
+              if (!Number.isFinite(nv)) { isMax = false; isMin = false; continue; }
+              if (nv >= p) isMax = false;
+              if (nv <= p) isMin = false;
+              nSum += nv;
+              if (nv < nMin) nMin = nv;
+              if (nv > nMax) nMax = nv;
+            }
+          }
+          const nAvg = nSum / 8.0;
+          if (!isMax && !isMin) continue;
+          const prominence = isMax ? (p - nAvg) : (nAvg - p);
+          if (prominence < 0.35) continue;
+
+          // Sub-grid quadratic peak refinement to exact Earth (lat, lon)
+          const pUp = atG(gr - 1, gc), pDn = atG(gr + 1, gc);
+          const pLt = atG(gr, gc - 1), pRt = atG(gr, gc + 1);
+          const denomR = (pUp - 2 * p + pDn);
+          const denomC = (pLt - 2 * p + pRt);
+          const offR = Math.abs(denomR) > 1e-4 ? Math.max(-0.5, Math.min(0.5, 0.5 * (pUp - pDn) / denomR)) : 0;
+          const offC = Math.abs(denomC) > 1e-4 ? Math.max(-0.5, Math.min(0.5, 0.5 * (pLt - pRt) / denomC)) : 0;
+
+          const lat = grid.north - ((gr + offR) / (gRows - 1)) * latSpan;
+          const lon = wrapLon(grid.west + ((gc + offC) / (gCols - 1)) * lonSpan);
+          const pos = latLonToScreen(lat, lon);
+          if (pos.x < 70 || pos.x > state.width - 70 || pos.y < 115 || pos.y > state.height - 95) {
+            continue;
+          }
+          centers.push({ type: isMax ? "H" : "L", p, x: pos.x, y: pos.y, prominence });
+        }
       }
-      if (minPos) {
-        heatCtx.font = "800 22px system-ui, sans-serif";
-        heatCtx.fillStyle = "#fb7185";
-        heatCtx.strokeStyle = "rgba(15,23,42,0.85)";
-        heatCtx.lineWidth = 3;
-        heatCtx.strokeText("L", minPos.x - 7, minPos.y + 8);
-        heatCtx.fillText("L", minPos.x - 7, minPos.y + 8);
-        heatCtx.font = "600 11px system-ui, sans-serif";
-        heatCtx.fillStyle = "#e2e8f0";
-        heatCtx.fillText(Math.round(minP) + " hPa", minPos.x - 22, minPos.y + 22);
+    }
+
+    // Keep strongest well-separated synoptic centers (no overlapping H/L labels)
+    centers.sort((a, b) => b.prominence - a.prominence);
+    const drawn = [];
+    for (let i = 0; i < centers.length && drawn.length < 4; i++) {
+      const c = centers[i];
+      let tooClose = false;
+      for (let j = 0; j < drawn.length; j++) {
+        const dx = c.x - drawn[j].x;
+        const dy = c.y - drawn[j].y;
+        if (dx * dx + dy * dy < 140 * 140) { tooClose = true; break; }
       }
+      if (tooClose) continue;
+      drawn.push(c);
+
+      heatCtx.font = "800 22px system-ui, sans-serif";
+      heatCtx.fillStyle = c.type === "H" ? "#38bdf8" : "#fb7185";
+      heatCtx.strokeStyle = "rgba(15,23,42,0.85)";
+      heatCtx.lineWidth = 3;
+      heatCtx.strokeText(c.type, c.x - 8, c.y + 8);
+      heatCtx.fillText(c.type, c.x - 8, c.y + 8);
+      heatCtx.font = "600 11px system-ui, sans-serif";
+      heatCtx.fillStyle = "#e2e8f0";
+      heatCtx.fillText(Math.round(c.p) + " hPa", c.x - 22, c.y + 22);
     }
     heatCtx.restore();
   }

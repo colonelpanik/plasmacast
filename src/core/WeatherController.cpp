@@ -457,8 +457,8 @@ void WeatherController::fetchGridForViewport(double north, double south, double 
         south,
         east,
         west,
-        8,
         10,
+        12,
         m_secrets->openMeteoApiKey(),
         [this](const QVariantMap &grid, const QString &err) {
             m_gridLoading = false;
