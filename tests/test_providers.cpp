@@ -162,6 +162,23 @@ private Q_SLOTS:
         QCOMPARE(WeatherUtils::windCompassDirection(0), QStringLiteral("N"));
         QCOMPARE(WeatherUtils::windCompassDirection(90), QStringLiteral("E"));
         QCOMPARE(WeatherUtils::windCompassDirection(225), QStringLiteral("SW"));
+
+        // Moon phase reference epoch (known New Moon: 2000-01-06 18:14 UTC)
+        const QDateTime newMoon(QDate(2000, 1, 6), QTime(18, 14), QTimeZone::utc());
+        QCOMPARE(WeatherUtils::moonPhaseName(newMoon), QStringLiteral("New Moon"));
+        QCOMPARE(WeatherUtils::moonIlluminationPercent(newMoon), 0);
+        // Half a synodic month later (~14.765 days) -> Full Moon
+        const QDateTime fullMoon = newMoon.addSecs(qRound64(14.765 * 86400.0));
+        QCOMPARE(WeatherUtils::moonPhaseName(fullMoon), QStringLiteral("Full Moon"));
+        QVERIFY(WeatherUtils::moonIlluminationPercent(fullMoon) >= 99);
+
+        // US EPA AQI categories
+        QCOMPARE(WeatherUtils::aqiCategory(25), QStringLiteral("Good"));
+        QCOMPARE(WeatherUtils::aqiCategory(75), QStringLiteral("Moderate"));
+        QCOMPARE(WeatherUtils::aqiCategory(125), QStringLiteral("Unhealthy (Sensitive)"));
+        QCOMPARE(WeatherUtils::aqiCategory(175), QStringLiteral("Unhealthy"));
+        QCOMPARE(WeatherUtils::aqiCategory(250), QStringLiteral("Very Unhealthy"));
+        QCOMPARE(WeatherUtils::aqiCategory(350), QStringLiteral("Hazardous"));
     }
 };
 

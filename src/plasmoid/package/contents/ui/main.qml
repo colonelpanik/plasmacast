@@ -28,12 +28,29 @@ PlasmoidItem {
         if (!weatherController.currentWeather.valid) {
             return weatherController.loading ? "Updating weather..." : "Click to search for your city"
         }
-        return weatherController.currentWeather.conditionText
-            + " • Feels like " + weatherController.formatTemp(weatherController.currentWeather.feelsLikeC)
-            + "\nWind " + weatherController.formatWind(weatherController.currentWeather.windSpeedKmh)
+        let lines = []
+        lines.push(weatherController.currentWeather.conditionText
+            + " • Feels " + weatherController.formatTemp(weatherController.currentWeather.feelsLikeC)
+            + " • H: " + weatherController.formatTemp(weatherController.todayHighC, false)
+            + " / L: " + weatherController.formatTemp(weatherController.todayLowC, false))
+        let second = "Wind " + weatherController.formatWind(weatherController.currentWeather.windSpeedKmh)
             + " " + weatherController.formatWindDirection(weatherController.currentWeather.windDirectionDeg)
             + " • Humidity " + weatherController.currentWeather.humidity + "%"
-            + " • Updated " + weatherController.lastUpdatedLabel
+        if (weatherController.currentUsAqi >= 0) {
+            second += " • AQI " + weatherController.currentUsAqi + " (" + weatherController.currentAqiCategory + ")"
+        }
+        lines.push(second)
+        if (weatherController.nextPrecipSummary !== "") {
+            lines.push(weatherController.nextPrecipSummary)
+        }
+        if (weatherController.alertCount > 0) {
+            const firstEv = weatherController.activeAlerts[0].event || "Weather Alert"
+            lines.push("⚠ " + firstEv + (weatherController.alertCount > 1 ? (" (+" + (weatherController.alertCount - 1) + " more)") : ""))
+        }
+        if (weatherController.savedLocations.count > 1) {
+            lines.push("Scroll wheel on icon to switch cities")
+        }
+        return lines.join("\n")
     }
 
     switchWidth: Kirigami.Units.gridUnit * 14
@@ -52,6 +69,12 @@ PlasmoidItem {
 
         hoverEnabled: true
         onClicked: root.expanded = !root.expanded
+        onWheel: (wheel) => {
+            if (weatherController.savedLocations.count > 1 && wheel.angleDelta.y !== 0) {
+                weatherController.cycleLocation(wheel.angleDelta.y > 0 ? -1 : 1)
+                wheel.accepted = true
+            }
+        }
 
         RowLayout {
             id: compactRow
@@ -201,6 +224,49 @@ PlasmoidItem {
                         width: parent.width
                         spacing: Kirigami.Units.smallSpacing
 
+                        // Compact severe weather alert banner
+                        Rectangle {
+                            visible: weatherController.alertCount > 0
+                            Layout.fillWidth: true
+                            radius: 8
+                            readonly property var firstAlert: weatherController.activeAlerts.length > 0 ? weatherController.activeAlerts[0] : ({})
+                            readonly property bool severe: firstAlert && (firstAlert.severity === "Extreme" || firstAlert.severity === "Severe")
+                            color: severe ? Qt.alpha("#ef4444", 0.18) : Qt.alpha("#f59e0b", 0.18)
+                            border.color: severe ? Qt.alpha("#ef4444", 0.55) : Qt.alpha("#f59e0b", 0.55)
+                            implicitHeight: widgetAlertRow.implicitHeight + 12
+
+                            RowLayout {
+                                id: widgetAlertRow
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                spacing: 6
+                                Kirigami.Icon {
+                                    source: "dialog-warning"
+                                    color: parent.parent.severe ? "#ef4444" : "#f59e0b"
+                                    implicitWidth: 16
+                                    implicitHeight: 16
+                                }
+                                PlasmaComponents.Label {
+                                    Layout.fillWidth: true
+                                    text: {
+                                        const ev = parent.parent.firstAlert.event || "Weather Alert"
+                                        return weatherController.alertCount > 1
+                                            ? (ev + " (+" + (weatherController.alertCount - 1) + ")")
+                                            : ev
+                                    }
+                                    font.bold: true
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: weatherController.openFullApp("dashboard")
+                            }
+                        }
+
                         // Hero current weather card
                         Rectangle {
                             Layout.fillWidth: true
@@ -250,6 +316,22 @@ PlasmoidItem {
                                             + "  L: " + weatherController.formatTemp(weatherController.todayLowC, false)
                                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                                         opacity: 0.75
+                                    }
+
+                                    Rectangle {
+                                        visible: weatherController.nextPrecipSummary !== ""
+                                        radius: 5
+                                        color: Qt.alpha("#38bdf8", 0.22)
+                                        border.color: Qt.alpha("#38bdf8", 0.45)
+                                        implicitWidth: widgetPrecipLbl.implicitWidth + 12
+                                        implicitHeight: widgetPrecipLbl.implicitHeight + 4
+                                        PlasmaComponents.Label {
+                                            id: widgetPrecipLbl
+                                            anchors.centerIn: parent
+                                            text: "💧 " + weatherController.nextPrecipSummary
+                                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                            font.bold: true
+                                        }
                                     }
                                 }
                             }
@@ -421,10 +503,12 @@ PlasmoidItem {
                         PlasmaComponents.Label {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignRight
-                            text: (weatherController.currentWeather.providerName || "Open-Meteo")
+                            text: (weatherController.currentUsAqi >= 0 ? ("AQI " + weatherController.currentUsAqi + " • ") : "")
+                                + weatherController.moonPhaseLabel
                                 + " • Updated " + weatherController.lastUpdatedLabel
                             font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
-                            opacity: 0.55
+                            opacity: 0.62
+                            elide: Text.ElideRight
                         }
                     }
                 }
@@ -469,6 +553,23 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         controller: weatherController
                         onLocationAdded: fullRoot.currentTab = 0
+                    }
+
+                    PlasmaComponents.Button {
+                        Layout.fillWidth: true
+                        text: weatherController.detectingLocation ? "Detecting Location..." : "Detect My Location"
+                        icon.name: "mark-location"
+                        enabled: !weatherController.detectingLocation
+                        onClicked: weatherController.detectCurrentLocation()
+                    }
+
+                    PlasmaComponents.Label {
+                        visible: weatherController.detectLocationError !== ""
+                        Layout.fillWidth: true
+                        text: weatherController.detectLocationError
+                        color: Kirigami.Theme.negativeTextColor
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        wrapMode: Text.WordWrap
                     }
 
                     PlasmaComponents.Label {

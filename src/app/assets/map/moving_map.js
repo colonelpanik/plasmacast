@@ -59,6 +59,7 @@
     lastReportedTotal: -1,
     gridData: null,
     aqGridData: null,
+    inspectPin: null,
     dirtyBase: true,
     dirtyRadar: true,
     dirtyHeat: true,
@@ -1016,38 +1017,65 @@
 
   function drawHudLayer() {
     hudCtx.clearRect(0, 0, state.width, state.height);
+
+    // Draw active city marker
     const pos = latLonToScreen(state.cityLat, state.cityLon);
-    if (pos.x < -40 || pos.x > state.width + 40 || pos.y < -40 || pos.y > state.height + 40) {
-      return;
+    if (pos.x >= -40 && pos.x <= state.width + 40 && pos.y >= -40 && pos.y <= state.height + 40) {
+      hudCtx.beginPath();
+      hudCtx.arc(pos.x, pos.y, 11, 0, Math.PI * 2);
+      hudCtx.fillStyle = "rgba(61, 174, 233, 0.32)";
+      hudCtx.fill();
+
+      hudCtx.beginPath();
+      hudCtx.arc(pos.x, pos.y, 5.5, 0, Math.PI * 2);
+      hudCtx.fillStyle = "#3daee9";
+      hudCtx.fill();
+      hudCtx.lineWidth = 2;
+      hudCtx.strokeStyle = "#ffffff";
+      hudCtx.stroke();
+
+      if (state.cityName) {
+        hudCtx.font = "600 12px system-ui, sans-serif";
+        const tw = hudCtx.measureText(state.cityName).width;
+        const rx = pos.x + 14;
+        const ry = pos.y - 11;
+        hudCtx.fillStyle = state.isDark ? "rgba(18, 22, 31, 0.84)" : "rgba(255, 255, 255, 0.88)";
+        hudCtx.beginPath();
+        hudCtx.roundRect(rx, ry, tw + 14, 22, 6);
+        hudCtx.fill();
+        hudCtx.strokeStyle = state.isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)";
+        hudCtx.lineWidth = 1;
+        hudCtx.stroke();
+        hudCtx.fillStyle = state.isDark ? "#f3f4f6" : "#111827";
+        hudCtx.fillText(state.cityName, rx + 7, ry + 15);
+      }
     }
 
-    hudCtx.beginPath();
-    hudCtx.arc(pos.x, pos.y, 11, 0, Math.PI * 2);
-    hudCtx.fillStyle = "rgba(61, 174, 233, 0.32)";
-    hudCtx.fill();
+    // Draw Pin & Inspect marker if active
+    if (state.inspectPin) {
+      const pin = latLonToScreen(state.inspectPin.lat, state.inspectPin.lon);
+      if (pin.x >= -40 && pin.x <= state.width + 40 && pin.y >= -40 && pin.y <= state.height + 40) {
+        hudCtx.beginPath();
+        hudCtx.arc(pin.x, pin.y, 13, 0, Math.PI * 2);
+        hudCtx.fillStyle = "rgba(249, 115, 22, 0.28)";
+        hudCtx.fill();
 
-    hudCtx.beginPath();
-    hudCtx.arc(pos.x, pos.y, 5.5, 0, Math.PI * 2);
-    hudCtx.fillStyle = "#3daee9";
-    hudCtx.fill();
-    hudCtx.lineWidth = 2;
-    hudCtx.strokeStyle = "#ffffff";
-    hudCtx.stroke();
+        // Teardrop pin above the point
+        hudCtx.beginPath();
+        hudCtx.arc(pin.x, pin.y - 14, 8, Math.PI * 0.8, Math.PI * 2.2);
+        hudCtx.lineTo(pin.x, pin.y);
+        hudCtx.closePath();
+        hudCtx.fillStyle = "#f97316";
+        hudCtx.fill();
+        hudCtx.lineWidth = 2;
+        hudCtx.strokeStyle = "#ffffff";
+        hudCtx.stroke();
 
-    if (state.cityName) {
-      hudCtx.font = "600 12px system-ui, sans-serif";
-      const tw = hudCtx.measureText(state.cityName).width;
-      const rx = pos.x + 14;
-      const ry = pos.y - 11;
-      hudCtx.fillStyle = state.isDark ? "rgba(18, 22, 31, 0.84)" : "rgba(255, 255, 255, 0.88)";
-      hudCtx.beginPath();
-      hudCtx.roundRect(rx, ry, tw + 14, 22, 6);
-      hudCtx.fill();
-      hudCtx.strokeStyle = state.isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)";
-      hudCtx.lineWidth = 1;
-      hudCtx.stroke();
-      hudCtx.fillStyle = state.isDark ? "#f3f4f6" : "#111827";
-      hudCtx.fillText(state.cityName, rx + 7, ry + 15);
+        hudCtx.beginPath();
+        hudCtx.arc(pin.x, pin.y - 14, 3, 0, Math.PI * 2);
+        hudCtx.fillStyle = "#ffffff";
+        hudCtx.fill();
+      }
     }
   }
 
@@ -1200,16 +1228,21 @@
     requestAnimationFrame(renderLoop);
   }
 
-  // Pan / Zoom interactions
+  // Pan / Zoom / Click-to-Inspect interactions
   let dragging = false;
   let lastX = 0;
   let lastY = 0;
+  let downX = 0;
+  let downY = 0;
+  let clickInspectTimer = null;
 
   container.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
+    downX = e.clientX;
+    downY = e.clientY;
     container.classList.add("dragging");
   });
 
@@ -1226,10 +1259,25 @@
     markAllDirty();
   });
 
-  window.addEventListener("mouseup", () => {
+  window.addEventListener("mouseup", (e) => {
     if (!dragging) return;
     dragging = false;
     container.classList.remove("dragging");
+    const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+    if (moved < 5 && e.button === 0 && e.detail <= 1) {
+      const clickX = e.clientX;
+      const clickY = e.clientY;
+      clearTimeout(clickInspectTimer);
+      clickInspectTimer = setTimeout(() => {
+        const ll = screenToLatLon(clickX, clickY);
+        state.inspectPin = { lat: ll.lat, lon: ll.lon };
+        state.dirtyHud = true;
+        if (bridge && bridge.reportMapClicked) {
+          bridge.reportMapClicked(ll.lat, ll.lon);
+        }
+      }, 210);
+      return;
+    }
     scheduleGridFetch(false);
     scheduleProgressUpdate();
   });
@@ -1265,6 +1313,7 @@
   }, { passive: false });
 
   container.addEventListener("dblclick", (e) => {
+    clearTimeout(clickInspectTimer);
     zoomAround(1.0, e.clientX, e.clientY);
   });
 
@@ -1318,6 +1367,7 @@
         state.cityName = name;
         state.centerLat = lat;
         state.centerLon = lon;
+        state.inspectPin = null;
         state.gridData = null;
         state.aqGridData = null;
         state.lastReadyRadarTpl = "";
@@ -1390,6 +1440,11 @@
         if (state.layerKind === "weatherGrid" || state.layerKind === "aqGrid") {
           scheduleGridFetch(true);
         }
+      });
+
+      bridge.clearInspectPinRequested.connect(() => {
+        state.inspectPin = null;
+        state.dirtyHud = true;
       });
 
       resizeCanvases();

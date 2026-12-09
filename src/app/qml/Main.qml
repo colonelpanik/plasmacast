@@ -138,6 +138,10 @@ Kirigami.ApplicationWindow {
             DashboardPage {
                 controller: weatherController
                 onOpenMapsRequested: root.navigateTo("maps")
+                onOpenMapsLayerRequested: (layerId) => {
+                    root.navigateTo("maps")
+                    mapsPage.selectLayerById(layerId, true)
+                }
                 onOpenCitiesRequested: root.navigateTo("cities")
             }
 

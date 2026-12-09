@@ -8,6 +8,7 @@
 #include "WeatherTypes.h"
 
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -56,6 +57,16 @@ class WeatherController : public QObject {
     Q_PROPERTY(QString fallbackRadarLabel READ fallbackRadarLabel NOTIFY radarSelectionChanged)
     Q_PROPERTY(QVariantList lightningFrames READ lightningFrames NOTIFY radarSelectionChanged)
     Q_PROPERTY(QVariantList availableMapLayers READ availableMapLayers NOTIFY radarSelectionChanged)
+    Q_PROPERTY(QString moonPhaseLabel READ moonPhaseLabel NOTIFY weatherChanged)
+    Q_PROPERTY(QString nextPrecipSummary READ nextPrecipSummary NOTIFY weatherChanged)
+    Q_PROPERTY(int currentUsAqi READ currentUsAqi NOTIFY aqiChanged)
+    Q_PROPERTY(QString currentAqiCategory READ currentAqiCategory NOTIFY aqiChanged)
+    Q_PROPERTY(double currentPm25 READ currentPm25 NOTIFY aqiChanged)
+    Q_PROPERTY(QVariantList activeAlerts READ activeAlerts NOTIFY alertsChanged)
+    Q_PROPERTY(int alertCount READ alertCount NOTIFY alertsChanged)
+    Q_PROPERTY(QVariantMap inspectedPoint READ inspectedPoint NOTIFY inspectedPointChanged)
+    Q_PROPERTY(bool detectingLocation READ detectingLocation NOTIFY detectingLocationChanged)
+    Q_PROPERTY(QString detectLocationError READ detectLocationError NOTIFY detectingLocationChanged)
 
 public:
     explicit WeatherController(QObject *parent = nullptr);
@@ -91,6 +102,16 @@ public:
     QString fallbackRadarLabel() const;
     QVariantList lightningFrames() const;
     QVariantList availableMapLayers() const;
+    QString moonPhaseLabel() const;
+    QString nextPrecipSummary() const;
+    int currentUsAqi() const { return m_currentUsAqi; }
+    QString currentAqiCategory() const;
+    double currentPm25() const { return m_currentPm25; }
+    QVariantList activeAlerts() const { return m_activeAlerts; }
+    int alertCount() const { return static_cast<int>(m_activeAlerts.size()); }
+    QVariantMap inspectedPoint() const { return m_inspectedPoint; }
+    bool detectingLocation() const { return m_detectingLocation; }
+    QString detectLocationError() const { return m_detectLocationError; }
 
     Q_INVOKABLE void refreshWeather();
     Q_INVOKABLE void refreshAll();
@@ -98,6 +119,11 @@ public:
     Q_INVOKABLE void addSearchResult(int searchIndex);
     Q_INVOKABLE void removeLocation(int index);
     Q_INVOKABLE void selectLocation(int index);
+    Q_INVOKABLE void cycleLocation(int delta);
+    Q_INVOKABLE void detectCurrentLocation();
+    Q_INVOKABLE void inspectMapPoint(double lat, double lon);
+    Q_INVOKABLE void clearInspectPoint();
+    Q_INVOKABLE void saveInspectedPointAsCity();
     Q_INVOKABLE void setRadarSourceForActiveCity(const QString &source);
     Q_INVOKABLE QString resolveRadarSource(const PlasmaCast::LocationInfo &location) const;
     Q_INVOKABLE QVariantList overlayFramesForLayer(const QString &layerId) const;
@@ -133,11 +159,18 @@ Q_SIGNALS:
     void secretsUpdated();
     void radarSelectionChanged();
     void periodicRefreshTriggered();
+    void aqiChanged();
+    void alertsChanged();
+    void inspectedPointChanged();
+    void detectingLocationChanged();
 
 private:
     void syncModelsFromSettings();
     void syncRadarSourceForActiveCity();
     void updateRefreshTimer();
+    void fetchCurrentAqi(const LocationInfo &location);
+    void fetchActiveAlerts(const LocationInfo &location);
+    void sendDesktopNotification(const QString &title, const QString &body, bool urgent);
 
     QNetworkAccessManager *m_nam = nullptr;
     QNetworkDiskCache *m_diskCache = nullptr;
@@ -160,6 +193,15 @@ private:
     QString m_errorString;
     QString m_owmKeyTestMessage;
     bool m_owmKeyTestOk = false;
+
+    int m_currentUsAqi = -1;
+    double m_currentPm25 = 0.0;
+    QVariantList m_activeAlerts;
+    QSet<QString> m_notifiedAlertIds;
+    QVariantMap m_inspectedPoint;
+    int m_inspectGeneration = 0;
+    bool m_detectingLocation = false;
+    QString m_detectLocationError;
 };
 
 } // namespace PlasmaCast

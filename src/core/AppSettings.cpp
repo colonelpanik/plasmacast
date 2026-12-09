@@ -37,6 +37,7 @@ void AppSettings::loadFromConfig()
     m_owmMapLayer = general.readEntry(QStringLiteral("owmMapLayer"),
                                       QStringLiteral("precipitation_new"));
     m_mapTheme = general.readEntry(QStringLiteral("mapTheme"), QStringLiteral("auto"));
+    m_notificationsEnabled = general.readEntry(QStringLiteral("notificationsEnabled"), true);
     m_lastMapZoom = std::clamp(general.readEntry(QStringLiteral("lastMapZoom"), 6.0), 2.0, 13.0);
     m_lastMapOpacity = std::clamp(general.readEntry(QStringLiteral("lastMapOpacity"), 0.76), 0.2, 1.0);
     m_lastMapLayer = general.readEntry(QStringLiteral("lastMapLayer"), QStringLiteral("radar"));
@@ -109,6 +110,7 @@ void AppSettings::saveSettings()
     general.writeEntry(QStringLiteral("radarSource"), m_radarSource);
     general.writeEntry(QStringLiteral("owmMapLayer"), m_owmMapLayer);
     general.writeEntry(QStringLiteral("mapTheme"), m_mapTheme);
+    general.writeEntry(QStringLiteral("notificationsEnabled"), m_notificationsEnabled);
     general.writeEntry(QStringLiteral("lastMapZoom"), m_lastMapZoom);
     general.writeEntry(QStringLiteral("lastMapOpacity"), m_lastMapOpacity);
     general.writeEntry(QStringLiteral("lastMapLayer"), m_lastMapLayer);
@@ -195,6 +197,16 @@ void AppSettings::setMapTheme(const QString &theme)
         return;
     }
     m_mapTheme = theme;
+    saveSettings();
+    Q_EMIT settingsChanged();
+}
+
+void AppSettings::setNotificationsEnabled(bool enabled)
+{
+    if (m_notificationsEnabled == enabled) {
+        return;
+    }
+    m_notificationsEnabled = enabled;
     saveSettings();
     Q_EMIT settingsChanged();
 }

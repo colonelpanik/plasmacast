@@ -11,7 +11,11 @@ Kirigami.ScrollablePage {
 
     required property WeatherController controller
     signal openMapsRequested()
+    signal openMapsLayerRequested(string layerId)
     signal openCitiesRequested()
+
+    property int expandedDayIndex: -1
+    property bool alertsExpanded: false
 
     title: controller.activeLocation && controller.activeLocation.name !== ""
         ? controller.activeLocation.displayName
@@ -45,6 +49,147 @@ Kirigami.ScrollablePage {
             visible: controller.errorString !== ""
             type: Kirigami.MessageType.Warning
             text: controller.errorString
+        }
+
+        // Severe Weather Alerts Collapsible Banner (NOAA NWS / Meteoalarm)
+        Rectangle {
+            id: alertsBanner
+            Layout.fillWidth: true
+            visible: controller.alertCount > 0
+            radius: 12
+            readonly property var primaryAlert: controller.activeAlerts.length > 0 ? controller.activeAlerts[0] : ({})
+            readonly property bool isHighSeverity: {
+                const sev = primaryAlert && primaryAlert.severity ? String(primaryAlert.severity) : ""
+                return sev === "Extreme" || sev === "Severe"
+            }
+            color: isHighSeverity ? Qt.alpha("#ef4444", 0.16) : Qt.alpha("#f59e0b", 0.16)
+            border.color: isHighSeverity ? Qt.alpha("#ef4444", 0.55) : Qt.alpha("#f59e0b", 0.55)
+            border.width: 1.5
+            implicitHeight: alertsCol.implicitHeight + 18
+
+            ColumnLayout {
+                id: alertsCol
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Kirigami.Icon {
+                        source: "dialog-warning"
+                        color: alertsBanner.isHighSeverity ? "#ef4444" : "#f59e0b"
+                        implicitWidth: 22
+                        implicitHeight: 22
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        QQC2.Label {
+                            text: {
+                                const ev = alertsBanner.primaryAlert.event || "Weather Advisory"
+                                return controller.alertCount > 1
+                                    ? (ev + "  (+" + (controller.alertCount - 1) + " more)")
+                                    : ev
+                            }
+                            font.bold: true
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        QQC2.Label {
+                            text: {
+                                const parts = []
+                                if (alertsBanner.primaryAlert.area) parts.push(alertsBanner.primaryAlert.area)
+                                if (alertsBanner.primaryAlert.expiresLabel) parts.push("Until " + alertsBanner.primaryAlert.expiresLabel)
+                                if (alertsBanner.primaryAlert.source) parts.push(alertsBanner.primaryAlert.source)
+                                return parts.join("  •  ")
+                            }
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            opacity: 0.8
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    QQC2.ToolButton {
+                        text: root.alertsExpanded ? "Hide Details" : "Details"
+                        icon.name: root.alertsExpanded ? "arrow-up" : "arrow-down"
+                        onClicked: root.alertsExpanded = !root.alertsExpanded
+                    }
+                }
+
+                ColumnLayout {
+                    visible: root.alertsExpanded
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Repeater {
+                        model: controller.activeAlerts
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            radius: 8
+                            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.55)
+                            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+                            implicitHeight: alertItemCol.implicitHeight + 14
+
+                            ColumnLayout {
+                                id: alertItemCol
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                spacing: 3
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    QQC2.Label {
+                                        text: modelData.headline || modelData.event || "Weather Alert"
+                                        font.bold: true
+                                        wrapMode: Text.WordWrap
+                                        Layout.fillWidth: true
+                                    }
+                                    Rectangle {
+                                        radius: 4
+                                        color: (modelData.severity === "Extreme" || modelData.severity === "Severe")
+                                            ? Qt.alpha("#ef4444", 0.22) : Qt.alpha("#f59e0b", 0.22)
+                                        implicitWidth: sevLbl.implicitWidth + 10
+                                        implicitHeight: sevLbl.implicitHeight + 4
+                                        QQC2.Label {
+                                            id: sevLbl
+                                            anchors.centerIn: parent
+                                            text: modelData.severity || "Advisory"
+                                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                            font.bold: true
+                                        }
+                                    }
+                                }
+
+                                QQC2.Label {
+                                    visible: modelData.area || modelData.expiresLabel
+                                    text: (modelData.area ? modelData.area : "")
+                                        + (modelData.expiresLabel ? ("  •  Expires " + modelData.expiresLabel) : "")
+                                        + (modelData.source ? ("  •  " + modelData.source) : "")
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    opacity: 0.72
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+
+                                QQC2.Label {
+                                    visible: modelData.description && modelData.description.length > 0
+                                    text: modelData.description || ""
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    wrapMode: Text.WordWrap
+                                    opacity: 0.88
+                                    Layout.fillWidth: true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Hero Current Conditions Card
@@ -105,6 +250,32 @@ Kirigami.ScrollablePage {
                         }
                     }
 
+                    // Imminent precipitation pill (when rain/snow expected within 6 hours)
+                    Rectangle {
+                        visible: controller.nextPrecipSummary !== ""
+                        radius: 6
+                        color: Qt.alpha("#38bdf8", 0.2)
+                        border.color: Qt.alpha("#38bdf8", 0.45)
+                        implicitWidth: precipPillRow.implicitWidth + 14
+                        implicitHeight: precipPillRow.implicitHeight + 6
+
+                        RowLayout {
+                            id: precipPillRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            Kirigami.Icon {
+                                source: "weather-showers-scattered"
+                                implicitWidth: 14
+                                implicitHeight: 14
+                            }
+                            QQC2.Label {
+                                text: controller.nextPrecipSummary
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                font.bold: true
+                            }
+                        }
+                    }
+
                     QQC2.Label {
                         text: "Source: " + (controller.currentWeather.providerName || "Open-Meteo")
                             + "  •  Last updated " + controller.lastUpdatedLabel
@@ -156,10 +327,10 @@ Kirigami.ScrollablePage {
             }
         }
 
-        // Atmospheric Metrics Grid
+        // Atmospheric Metrics Grid (8 balanced tiles: 4×2 on desktop)
         GridLayout {
             Layout.fillWidth: true
-            columns: root.width > 860 ? 6 : (root.width > 560 ? 3 : 2)
+            columns: root.width > 860 ? 4 : 2
             rowSpacing: Kirigami.Units.smallSpacing
             columnSpacing: Kirigami.Units.smallSpacing
 
@@ -201,10 +372,43 @@ Kirigami.ScrollablePage {
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                title: "Air Quality (US AQI)"
+                iconName: "weather-mist"
+                value: controller.currentUsAqi >= 0 ? String(controller.currentUsAqi) : "—"
+                subtitle: controller.currentUsAqi >= 0
+                    ? (controller.currentAqiCategory + " • PM2.5 " + controller.currentPm25.toFixed(1))
+                    : "Open-Meteo CAMS"
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openMapsLayerRequested("aqi")
+                }
+            }
+            WeatherMetricTile {
+                Layout.fillWidth: true
                 title: "Daylight"
                 iconName: "weather-clear"
-                value: controller.todaySunrise
-                subtitle: "Sunset " + controller.todaySunset
+                value: controller.todaySunrise + " / " + controller.todaySunset
+                subtitle: "Sunrise • Sunset"
+            }
+            WeatherMetricTile {
+                Layout.fillWidth: true
+                title: "Moon Phase"
+                iconName: "weather-clear-night"
+                value: {
+                    const s = controller.moonPhaseLabel || ""
+                    const idx = s.indexOf(" (")
+                    return idx > 0 ? s.slice(0, idx) : s
+                }
+                subtitle: {
+                    const s = controller.moonPhaseLabel || ""
+                    const idx = s.indexOf("(")
+                    if (idx > 0 && s.endsWith(")")) {
+                        return s.slice(idx + 1, s.length - 1) + " illuminated"
+                    }
+                    return "Lunar cycle"
+                }
             }
         }
 
@@ -392,10 +596,19 @@ Kirigami.ScrollablePage {
             }
         }
 
-        // 10-Day Forecast with temperature range bars
-        Kirigami.Heading {
-            level: 3
-            text: "10-Day Forecast"
+        // 10-Day Forecast with temperature range bars & expandable daily details
+        RowLayout {
+            Layout.fillWidth: true
+            Kirigami.Heading {
+                level: 3
+                text: "10-Day Forecast"
+            }
+            Item { Layout.fillWidth: true }
+            QQC2.Label {
+                text: "Click any day for details"
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                opacity: 0.6
+            }
         }
 
         Rectangle {
@@ -415,6 +628,7 @@ Kirigami.ScrollablePage {
                     model: controller.dailyModel
 
                     delegate: Rectangle {
+                        id: dayRow
                         required property int index
                         required property string dayLabel
                         required property string shortDate
@@ -423,95 +637,181 @@ Kirigami.ScrollablePage {
                         required property int tempMinDisplay
                         required property int tempMaxDisplay
                         required property int precipitationProb
+                        required property double precipitationSumMm
+                        required property double windSpeedMaxKmh
+                        required property double uvIndexMax
+                        required property string sunrise
+                        required property string sunset
+
+                        readonly property bool expanded: root.expandedDayIndex === index
 
                         Layout.fillWidth: true
-                        implicitHeight: 44
+                        implicitHeight: dayRowCol.implicitHeight + 12
                         radius: 8
-                        color: index % 2 === 0
-                            ? Qt.alpha(Kirigami.Theme.backgroundColor, 0.45)
-                            : "transparent"
+                        color: expanded
+                            ? Qt.alpha(Kirigami.Theme.highlightColor, 0.14)
+                            : (index % 2 === 0 ? Qt.alpha(Kirigami.Theme.backgroundColor, 0.45) : "transparent")
+                        border.color: expanded ? Qt.alpha(Kirigami.Theme.highlightColor, 0.35) : "transparent"
 
-                        RowLayout {
+                        MouseArea {
                             anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.expandedDayIndex = (root.expandedDayIndex === dayRow.index ? -1 : dayRow.index)
+                        }
+
+                        ColumnLayout {
+                            id: dayRowCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: 10
                             anchors.rightMargin: 10
-                            spacing: 12
+                            spacing: 8
 
-                            ColumnLayout {
-                                Layout.preferredWidth: 96
-                                spacing: 0
-                                QQC2.Label {
-                                    text: dayLabel
-                                    font.bold: index === 0
-                                }
-                                QQC2.Label {
-                                    text: shortDate
-                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                    opacity: 0.6
-                                }
-                            }
-
-                            Kirigami.Icon {
-                                source: iconName
-                                implicitWidth: 26
-                                implicitHeight: 26
-                            }
-
-                            QQC2.Label {
-                                Layout.preferredWidth: 130
-                                visible: root.width > 680
-                                text: conditionText
-                                elide: Text.ElideRight
-                                opacity: 0.8
-                            }
-
-                            QQC2.Label {
-                                Layout.preferredWidth: 46
-                                text: precipitationProb > 0 ? ("💧 " + precipitationProb + "%") : ""
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                color: Kirigami.Theme.highlightColor
-                            }
-
-                            QQC2.Label {
-                                Layout.preferredWidth: 36
-                                horizontalAlignment: Text.AlignRight
-                                text: tempMinDisplay + "°"
-                                opacity: 0.7
-                            }
-
-                            // Visual temperature range bar
-                            Item {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                Layout.minimumWidth: 70
-                                implicitHeight: 8
+                                Layout.preferredHeight: 36
+                                spacing: 12
 
-                                readonly property real span: Math.max(1, controller.dailyModel.periodMaxTemp - controller.dailyModel.periodMinTemp)
-                                readonly property real leftFrac: Math.max(0, Math.min(1, (tempMinDisplay - controller.dailyModel.periodMinTemp) / span))
-                                readonly property real rightFrac: Math.max(leftFrac + 0.06, Math.min(1, (tempMaxDisplay - controller.dailyModel.periodMinTemp) / span))
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: 4
-                                    color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
-                                }
-                                Rectangle {
-                                    x: parent.width * parent.leftFrac
-                                    width: Math.max(8, parent.width * (parent.rightFrac - parent.leftFrac))
-                                    height: parent.height
-                                    radius: 4
-                                    gradient: Gradient {
-                                        orientation: Gradient.Horizontal
-                                        GradientStop { position: 0.0; color: "#38bdf8" }
-                                        GradientStop { position: 1.0; color: "#f97316" }
+                                ColumnLayout {
+                                    Layout.preferredWidth: 96
+                                    spacing: 0
+                                    QQC2.Label {
+                                        text: dayLabel
+                                        font.bold: index === 0 || dayRow.expanded
+                                    }
+                                    QQC2.Label {
+                                        text: shortDate
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                        opacity: 0.6
                                     }
                                 }
+
+                                Kirigami.Icon {
+                                    source: iconName
+                                    implicitWidth: 26
+                                    implicitHeight: 26
+                                }
+
+                                QQC2.Label {
+                                    Layout.preferredWidth: 130
+                                    visible: root.width > 680
+                                    text: conditionText
+                                    elide: Text.ElideRight
+                                    opacity: 0.8
+                                }
+
+                                QQC2.Label {
+                                    Layout.preferredWidth: 46
+                                    text: precipitationProb > 0 ? ("💧 " + precipitationProb + "%") : ""
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    color: Kirigami.Theme.highlightColor
+                                }
+
+                                QQC2.Label {
+                                    Layout.preferredWidth: 36
+                                    horizontalAlignment: Text.AlignRight
+                                    text: tempMinDisplay + "°"
+                                    opacity: 0.7
+                                }
+
+                                // Visual temperature range bar
+                                Item {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 70
+                                    implicitHeight: 8
+
+                                    readonly property real span: Math.max(1, controller.dailyModel.periodMaxTemp - controller.dailyModel.periodMinTemp)
+                                    readonly property real leftFrac: Math.max(0, Math.min(1, (tempMinDisplay - controller.dailyModel.periodMinTemp) / span))
+                                    readonly property real rightFrac: Math.max(leftFrac + 0.06, Math.min(1, (tempMaxDisplay - controller.dailyModel.periodMinTemp) / span))
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 4
+                                        color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+                                    }
+                                    Rectangle {
+                                        x: parent.width * parent.leftFrac
+                                        width: Math.max(8, parent.width * (parent.rightFrac - parent.leftFrac))
+                                        height: parent.height
+                                        radius: 4
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0.0; color: "#38bdf8" }
+                                            GradientStop { position: 1.0; color: "#f97316" }
+                                        }
+                                    }
+                                }
+
+                                QQC2.Label {
+                                    Layout.preferredWidth: 36
+                                    horizontalAlignment: Text.AlignRight
+                                    text: tempMaxDisplay + "°"
+                                    font.bold: true
+                                }
+
+                                Kirigami.Icon {
+                                    source: dayRow.expanded ? "arrow-up" : "arrow-down"
+                                    implicitWidth: 14
+                                    implicitHeight: 14
+                                    opacity: 0.55
+                                }
                             }
 
-                            QQC2.Label {
-                                Layout.preferredWidth: 36
-                                horizontalAlignment: Text.AlignRight
-                                text: tempMaxDisplay + "°"
-                                font.bold: true
+                            // Expandable daily detail strip
+                            Rectangle {
+                                visible: dayRow.expanded
+                                Layout.fillWidth: true
+                                Layout.bottomMargin: 4
+                                radius: 6
+                                color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.55)
+                                implicitHeight: detailGrid.implicitHeight + 12
+
+                                GridLayout {
+                                    id: detailGrid
+                                    anchors.fill: parent
+                                    anchors.margins: 8
+                                    columns: root.width > 680 ? 4 : 2
+                                    columnSpacing: 14
+                                    rowSpacing: 6
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+                                        QQC2.Label { text: "Precipitation"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                                        QQC2.Label {
+                                            text: controller.formatPrecip(dayRow.precipitationSumMm) + " (" + dayRow.precipitationProb + "%)"
+                                            font.bold: true
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+                                        QQC2.Label { text: "Max Wind"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                                        QQC2.Label {
+                                            text: controller.formatWind(dayRow.windSpeedMaxKmh)
+                                            font.bold: true
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+                                        QQC2.Label { text: "Peak UV"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                                        QQC2.Label {
+                                            text: dayRow.uvIndexMax.toFixed(1)
+                                            font.bold: true
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+                                        QQC2.Label { text: "Sun"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                                        QQC2.Label {
+                                            text: dayRow.sunrise + " – " + dayRow.sunset
+                                            font.bold: true
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

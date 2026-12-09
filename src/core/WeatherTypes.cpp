@@ -270,4 +270,81 @@ double WeatherUtils::computeDewPointC(double tempC, int humidityPercent)
     return (b * alpha) / (a - alpha);
 }
 
+double WeatherUtils::moonCycleFraction(const QDateTime &utc)
+{
+    // Synodic month reference: known New Moon 2000-01-06 18:14 UTC (JD 2451550.26)
+    constexpr double synodicDays = 29.53058867;
+    const qint64 refSecs = 947182440; // 2000-01-06T18:14:00Z
+    const double daysSince = static_cast<double>(utc.toSecsSinceEpoch() - refSecs) / 86400.0;
+    double frac = std::fmod(daysSince / synodicDays, 1.0);
+    if (frac < 0.0) {
+        frac += 1.0;
+    }
+    return frac;
+}
+
+QString WeatherUtils::moonPhaseName(const QDateTime &utc)
+{
+    const double f = moonCycleFraction(utc);
+    const int idx = qRound(f * 8.0) % 8;
+    static const QStringList names = {
+        QStringLiteral("New Moon"),
+        QStringLiteral("Waxing Crescent"),
+        QStringLiteral("First Quarter"),
+        QStringLiteral("Waxing Gibbous"),
+        QStringLiteral("Full Moon"),
+        QStringLiteral("Waning Gibbous"),
+        QStringLiteral("Last Quarter"),
+        QStringLiteral("Waning Crescent"),
+    };
+    return names.at(idx);
+}
+
+QString WeatherUtils::moonPhaseGlyph(const QDateTime &utc)
+{
+    const double f = moonCycleFraction(utc);
+    const int idx = qRound(f * 8.0) % 8;
+    static const QStringList glyphs = {
+        QStringLiteral("🌑"),
+        QStringLiteral("🌒"),
+        QStringLiteral("🌓"),
+        QStringLiteral("🌔"),
+        QStringLiteral("🌕"),
+        QStringLiteral("🌖"),
+        QStringLiteral("🌗"),
+        QStringLiteral("🌘"),
+    };
+    return glyphs.at(idx);
+}
+
+int WeatherUtils::moonIlluminationPercent(const QDateTime &utc)
+{
+    const double f = moonCycleFraction(utc);
+    const double illum = 0.5 * (1.0 - std::cos(2.0 * M_PI * f));
+    return qBound(0, qRound(illum * 100.0), 100);
+}
+
+QString WeatherUtils::aqiCategory(int usAqi)
+{
+    if (usAqi < 0) {
+        return QStringLiteral("Unavailable");
+    }
+    if (usAqi <= 50) {
+        return QStringLiteral("Good");
+    }
+    if (usAqi <= 100) {
+        return QStringLiteral("Moderate");
+    }
+    if (usAqi <= 150) {
+        return QStringLiteral("Unhealthy (Sensitive)");
+    }
+    if (usAqi <= 200) {
+        return QStringLiteral("Unhealthy");
+    }
+    if (usAqi <= 300) {
+        return QStringLiteral("Very Unhealthy");
+    }
+    return QStringLiteral("Hazardous");
+}
+
 } // namespace PlasmaCast

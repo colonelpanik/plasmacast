@@ -134,6 +134,11 @@ public:
     static double mmToInches(double mm);
     static double kmToMiles(double km);
     static double computeDewPointC(double tempC, int humidityPercent);
+    static double moonCycleFraction(const QDateTime &utc);
+    static QString moonPhaseName(const QDateTime &utc);
+    static QString moonPhaseGlyph(const QDateTime &utc);
+    static int moonIlluminationPercent(const QDateTime &utc);
+    static QString aqiCategory(int usAqi);
 };
 
 } // namespace PlasmaCast

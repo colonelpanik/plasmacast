@@ -422,6 +422,172 @@ Kirigami.Page {
             }
         }
 
+        // Click-anywhere Pin & Inspect Weather Readout Card
+        Rectangle {
+            id: inspectCard
+            readonly property var pt: root.controller ? root.controller.inspectedPoint : ({})
+            visible: root.useWebMovingMap && Boolean(pt) && (pt.loading === true || pt.valid === true || Boolean(pt.error && pt.error.length > 0))
+            anchors.top: legendCard.bottom
+            anchors.left: parent.left
+            anchors.topMargin: Kirigami.Units.smallSpacing
+            anchors.leftMargin: Kirigami.Units.largeSpacing
+            z: 22
+            radius: 10
+            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.94)
+            border.color: Qt.alpha("#f97316", 0.55)
+            border.width: 1.5
+            width: 272
+            implicitHeight: inspectCol.implicitHeight + 18
+
+            ColumnLayout {
+                id: inspectCol
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Kirigami.Icon {
+                        source: "mark-location"
+                        color: "#f97316"
+                        implicitWidth: 16
+                        implicitHeight: 16
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        QQC2.Label {
+                            text: inspectCard.pt.placeName || inspectCard.pt.coordLabel || ""
+                            font.bold: true
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        QQC2.Label {
+                            text: inspectCard.pt.coordLabel || ""
+                            visible: Boolean(inspectCard.pt.placeName && inspectCard.pt.placeName !== inspectCard.pt.coordLabel)
+                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                            opacity: 0.7
+                        }
+                    }
+
+                    QQC2.ToolButton {
+                        icon.name: "window-close"
+                        display: QQC2.AbstractButton.IconOnly
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        padding: 0
+                        onClicked: {
+                            if (root.controller) {
+                                root.controller.clearInspectPoint()
+                            }
+                            webMap.clearInspectPin()
+                        }
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Dismiss pin"
+                    }
+                }
+
+                RowLayout {
+                    visible: inspectCard.pt.loading === true
+                    Layout.fillWidth: true
+                    spacing: 8
+                    QQC2.BusyIndicator {
+                        running: inspectCard.pt.loading === true
+                        implicitWidth: 18
+                        implicitHeight: 18
+                    }
+                    QQC2.Label {
+                        text: "Reading live weather..."
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.8
+                    }
+                }
+
+                QQC2.Label {
+                    visible: !inspectCard.pt.loading && Boolean(inspectCard.pt.error && inspectCard.pt.error.length > 0)
+                    text: inspectCard.pt.error || ""
+                    color: Kirigami.Theme.negativeTextColor
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+
+                RowLayout {
+                    visible: inspectCard.pt.valid === true
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Kirigami.Icon {
+                        source: inspectCard.pt.iconName || "weather-clear"
+                        implicitWidth: 34
+                        implicitHeight: 34
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        QQC2.Label {
+                            text: inspectCard.pt.tempText || ""
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.45
+                            font.bold: true
+                        }
+                        QQC2.Label {
+                            text: inspectCard.pt.conditionText || ""
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            opacity: 0.85
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
+                }
+
+                GridLayout {
+                    visible: inspectCard.pt.valid === true
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 10
+                    rowSpacing: 3
+
+                    QQC2.Label {
+                        text: "Wind: " + (inspectCard.pt.windText || "—")
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.85
+                    }
+                    QQC2.Label {
+                        text: "Humidity: " + (inspectCard.pt.humidityText || "—")
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.85
+                    }
+                    QQC2.Label {
+                        text: "Pressure: " + (inspectCard.pt.pressureText || "—")
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.85
+                    }
+                    QQC2.Label {
+                        text: "Precip: " + (inspectCard.pt.precipText || "—")
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.85
+                    }
+                }
+
+                QQC2.Button {
+                    visible: inspectCard.pt.valid === true
+                    Layout.fillWidth: true
+                    text: "Save as City"
+                    icon.name: "list-add"
+                    onClicked: {
+                        if (root.controller) {
+                            root.controller.saveInspectedPointAsCity()
+                        }
+                        webMap.clearInspectPin()
+                    }
+                }
+            }
+        }
+
         // Dynamic Meteorological Color Legend (anchored cleanly below top layer bar)
         Rectangle {
             id: legendCard

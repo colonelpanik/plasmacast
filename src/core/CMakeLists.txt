@@ -53,6 +53,7 @@ target_sources(plasmacastcoreplugin PRIVATE
 target_link_libraries(plasmacastcore
     PUBLIC
         Qt6::Core
+        Qt6::DBus
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick

@@ -57,6 +57,13 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
         }
 
+        QQC2.CheckBox {
+            Kirigami.FormData.label: "Severe weather alerts:"
+            text: "Show Plasma desktop notifications for Severe & Extreme alerts"
+            checked: controller.settings.notificationsEnabled
+            onToggled: controller.settings.notificationsEnabled = checked
+        }
+
         QQC2.ComboBox {
             Kirigami.FormData.label: "Map basemap style:"
             textRole: "label"
@@ -125,7 +132,7 @@ Kirigami.ScrollablePage {
 
             QQC2.TextField {
                 id: owmKeyInput
-                Layout.preferredWidth: 280
+                Layout.preferredWidth: 220
                 echoMode: TextInput.Password
                 placeholderText: "Optional — unlocks OWM forecasts & map tiles"
                 text: controller.secrets.openWeatherMapApiKey
@@ -159,7 +166,7 @@ Kirigami.ScrollablePage {
 
             QQC2.TextField {
                 id: omKeyInput
-                Layout.preferredWidth: 280
+                Layout.preferredWidth: 220
                 echoMode: TextInput.Password
                 placeholderText: "Optional — leave blank for free non-commercial tier"
                 text: controller.secrets.openMeteoApiKey

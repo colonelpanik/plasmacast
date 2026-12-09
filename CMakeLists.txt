@@ -20,6 +20,7 @@ include(FeatureSummary)
 
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core
+    DBus
     Gui
     Qml
     Quick
@@ -61,3 +62,21 @@ if(BUILD_TESTING)
 endif()
 
 feature_summary(WHAT ALL INCLUDE_QUIET_PACKAGES FATAL_ON_MISSING_REQUIRED_PACKAGES)
+
+# Native package generation (e.g., `cpack -G DEB` or `cpack -G RPM` from build/)
+set(CPACK_PACKAGE_NAME "plasmacast")
+set(CPACK_PACKAGE_VENDOR "colonelpanik")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+    "Native KDE Plasma 6 weather app and panel widget with animated radar, satellite, and forecast maps")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/colonelpanik/plasmacast")
+set(CPACK_PACKAGE_CONTACT "colonelpanik <https://github.com/colonelpanik/plasmacast>")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
+set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
+set(CPACK_DEBIAN_PACKAGE_SECTION "kde")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS
+    "qml6-module-org-kde-quickcharts, qml6-module-qtwebengine, qml6-module-qtwebchannel")
+set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-or-later")
+set(CPACK_RPM_PACKAGE_GROUP "Applications/Internet")
+include(CPack)

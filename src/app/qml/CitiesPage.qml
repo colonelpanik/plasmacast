@@ -36,9 +36,32 @@ Kirigami.ScrollablePage {
                 anchors.margins: Kirigami.Units.largeSpacing
                 spacing: Kirigami.Units.smallSpacing
 
-                Kirigami.Heading {
-                    level: 4
-                    text: "Find Your City"
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Heading {
+                        level: 4
+                        text: "Find Your City"
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    QQC2.Button {
+                        text: controller.detectingLocation ? "Detecting..." : "Detect My Location"
+                        icon.name: "mark-location"
+                        enabled: !controller.detectingLocation
+                        onClicked: controller.detectCurrentLocation()
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Detect your approximate city via IP geolocation (keyless, no tracking)"
+                    }
+                }
+
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: controller.detectLocationError !== ""
+                    type: Kirigami.MessageType.Error
+                    text: controller.detectLocationError
                 }
 
                 CitySearchField {

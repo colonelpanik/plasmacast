@@ -119,6 +119,12 @@ Or install locally into `~/.local` for testing without `sudo`:
 
 > **Adding to your Plasma 6 panel:** Right-click your panel → **Add or Manage Widgets** → **PlasmaCast**. Because `plasmashell` only searches system QML plugin directories by default, use `./scripts/install-system.sh` (or export your local QML dir in `~/.config/plasma-workspace/env/plasmacast.sh` and re-login).
 
+## Packaging & Uninstall
+
+- **Uninstall:** `./scripts/uninstall.sh` (cleanly removes `~/.local` and/or `/usr` installs while keeping your config)
+- **Arch Linux / CachyOS:** `cd packaging/arch && makepkg -si`
+- **Debian / Ubuntu (`.deb`) & Fedora (`.rpm`):** `cmake -S . -B build -G Ninja -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build && cpack --config build/CPackConfig.cmake -G DEB` (or `-G RPM`)
+
 ## Data Credits
 
-[Open-Meteo](https://open-meteo.com/) (CC-BY 4.0) · [EUMETSAT](https://www.eumetsat.int/) · [DWD](https://www.dwd.de/) · [NOAA / IEM](https://mesonet.agron.iastate.edu/) · [MSC GeoMet](https://eccc-msc.github.io/open-data/) · [NASA GIBS](https://earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs) · [WAQI](https://waqi.info/) · [RainViewer](https://www.rainviewer.com/) · Esri &amp; OpenStreetMap · Optional [OpenWeatherMap](https://openweathermap.org/)
+[Open-Meteo](https://open-meteo.com/) (CC-BY 4.0) · [EUMETSAT](https://www.eumetsat.int/) · [DWD](https://www.dwd.de/) · [NOAA / NWS / IEM](https://mesonet.agron.iastate.edu/) · [Meteoalarm](https://meteoalarm.org/) · [MSC GeoMet](https://eccc-msc.github.io/open-data/) · [NASA GIBS](https://earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs) · [WAQI](https://waqi.info/) · [RainViewer](https://www.rainviewer.com/) · [GeoJS](https://www.geojs.io/) · Esri &amp; OpenStreetMap · Optional [OpenWeatherMap](https://openweathermap.org/)

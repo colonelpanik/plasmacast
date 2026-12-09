@@ -3,13 +3,21 @@
 #include "OpenWeatherMapProvider.h"
 #include "TileImageProvider.h"
 
+#include <QDBusInterface>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkDiskCache>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTimeZone>
 #include <QUrl>
+#include <QUrlQuery>
+#include <QXmlStreamReader>
 #include <QtMath>
 #include <algorithm>
 
@@ -456,6 +464,9 @@ void WeatherController::refreshWeather()
     } else {
         m_openMeteo->fetchWeather(loc, m_secrets->openMeteoApiKey(), handleResult);
     }
+
+    fetchCurrentAqi(loc);
+    fetchActiveAlerts(loc);
 }
 
 void WeatherController::addLocation(const LocationInfo &location, bool makeActive)
@@ -480,6 +491,522 @@ void WeatherController::removeLocation(int index)
 void WeatherController::selectLocation(int index)
 {
     m_settings->setActiveLocationIndex(index);
+}
+
+void WeatherController::cycleLocation(int delta)
+{
+    const int total = static_cast<int>(m_settings->savedLocations().size());
+    if (total <= 1 || delta == 0) {
+        return;
+    }
+    const int cur = m_settings->activeLocationIndex();
+    const int next = ((cur + (delta > 0 ? 1 : -1)) % total + total) % total;
+    m_settings->setActiveLocationIndex(next);
+}
+
+QString WeatherController::moonPhaseLabel() const
+{
+    const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
+    return QStringLiteral("%1 %2 (%3%)")
+        .arg(WeatherUtils::moonPhaseGlyph(nowUtc),
+             WeatherUtils::moonPhaseName(nowUtc),
+             QString::number(WeatherUtils::moonIlluminationPercent(nowUtc)));
+}
+
+QString WeatherController::nextPrecipSummary() const
+{
+    const auto &items = m_hourlyModel->items();
+    const int limit = std::min<int>(static_cast<int>(items.size()), 7);
+    for (int i = 0; i < limit; ++i) {
+        const HourlyForecast &h = items.at(i);
+        if (h.precipitationProb >= 40 || h.precipitationMm >= 0.2) {
+            const bool isSnow = (h.wmoCode >= 71 && h.wmoCode <= 77)
+                || h.wmoCode == 85 || h.wmoCode == 86
+                || (h.temperatureC <= 0.5 && h.precipitationMm > 0.0);
+            const QString kind = isSnow ? QStringLiteral("Snow") : QStringLiteral("Rain");
+            if (i == 0) {
+                return QStringLiteral("%1 now (%2%)").arg(kind).arg(h.precipitationProb);
+            }
+            return QStringLiteral("%1 likely in ~%2h (%3, %4%)")
+                .arg(kind)
+                .arg(i)
+                .arg(h.timestamp.toString(QStringLiteral("HH:00")))
+                .arg(h.precipitationProb);
+        }
+    }
+    return {};
+}
+
+QString WeatherController::currentAqiCategory() const
+{
+    return WeatherUtils::aqiCategory(m_currentUsAqi);
+}
+
+void WeatherController::fetchCurrentAqi(const LocationInfo &location)
+{
+    QUrl url(QStringLiteral("https://air-quality-api.open-meteo.com/v1/air-quality"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("latitude"), QString::number(location.latitude, 'f', 4));
+    q.addQueryItem(QStringLiteral("longitude"), QString::number(location.longitude, 'f', 4));
+    q.addQueryItem(QStringLiteral("current"), QStringLiteral("us_aqi,pm2_5"));
+    url.setQuery(q);
+
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+    QNetworkReply *reply = m_nam->get(req);
+    const QString locId = location.id;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, locId]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            return;
+        }
+        if (m_settings->activeLocation().id != locId) {
+            return;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+        const QJsonObject cur = doc.object().value(QStringLiteral("current")).toObject();
+        if (cur.contains(QStringLiteral("us_aqi")) && !cur.value(QStringLiteral("us_aqi")).isNull()) {
+            m_currentUsAqi = qRound(cur.value(QStringLiteral("us_aqi")).toDouble(-1.0));
+            m_currentPm25 = cur.value(QStringLiteral("pm2_5")).toDouble(0.0);
+            Q_EMIT aqiChanged();
+        }
+    });
+}
+
+void WeatherController::sendDesktopNotification(const QString &title, const QString &body, bool urgent)
+{
+    if (!m_settings->notificationsEnabled()) {
+        return;
+    }
+    QDBusInterface iface(QStringLiteral("org.freedesktop.Notifications"),
+                         QStringLiteral("/org/freedesktop/Notifications"),
+                         QStringLiteral("org.freedesktop.Notifications"),
+                         QDBusConnection::sessionBus());
+    if (!iface.isValid()) {
+        return;
+    }
+    QVariantMap hints;
+    hints.insert(QStringLiteral("urgency"), static_cast<uchar>(urgent ? 2 : 1));
+    hints.insert(QStringLiteral("desktop-entry"), QStringLiteral("org.colonelpanik.plasmacast"));
+    iface.asyncCall(QStringLiteral("Notify"),
+                    QStringLiteral("PlasmaCast"),
+                    static_cast<uint>(0),
+                    QStringLiteral("weather-storm"),
+                    title,
+                    body,
+                    QStringList{},
+                    hints,
+                    urgent ? 12000 : 7000);
+}
+
+void WeatherController::fetchActiveAlerts(const LocationInfo &location)
+{
+    const QString cc = location.countryCode.trimmed().toUpper();
+    const QString locId = location.id;
+
+    // 1. Official NOAA NWS Active Alerts API for US / Puerto Rico
+    if (cc == QStringLiteral("US") || cc == QStringLiteral("PR")) {
+        const QUrl url(QStringLiteral("https://api.weather.gov/alerts/active?point=%1,%2")
+                           .arg(location.latitude, 0, 'f', 4)
+                           .arg(location.longitude, 0, 'f', 4));
+        QNetworkRequest req(url);
+        req.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("PlasmaCast/1.0 (https://github.com/colonelpanik/plasmacast)"));
+        req.setRawHeader("Accept", "application/geo+json");
+        QNetworkReply *reply = m_nam->get(req);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, locId, locName = location.name]() {
+            reply->deleteLater();
+            if (m_settings->activeLocation().id != locId) {
+                return;
+            }
+            if (reply->error() != QNetworkReply::NoError) {
+                if (!m_activeAlerts.isEmpty()) {
+                    m_activeAlerts.clear();
+                    Q_EMIT alertsChanged();
+                }
+                return;
+            }
+            QVariantList alerts;
+            const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+            const QJsonArray features = doc.object().value(QStringLiteral("features")).toArray();
+            for (const QJsonValue &fv : features) {
+                const QJsonObject props = fv.toObject().value(QStringLiteral("properties")).toObject();
+                const QString id = props.value(QStringLiteral("id")).toString();
+                const QString event = props.value(QStringLiteral("event")).toString();
+                const QString severity = props.value(QStringLiteral("severity")).toString(QStringLiteral("Moderate"));
+                const QString headline = props.value(QStringLiteral("headline")).toString(event);
+                const QString desc = props.value(QStringLiteral("description")).toString().trimmed();
+                const QString area = props.value(QStringLiteral("areaDesc")).toString();
+                const QDateTime expires = QDateTime::fromString(
+                    props.value(QStringLiteral("expires")).toString(), Qt::ISODate);
+                if (event.isEmpty()) {
+                    continue;
+                }
+                alerts.append(QVariantMap{
+                    {QStringLiteral("id"), id},
+                    {QStringLiteral("event"), event},
+                    {QStringLiteral("severity"), severity},
+                    {QStringLiteral("headline"), headline},
+                    {QStringLiteral("area"), area},
+                    {QStringLiteral("expiresLabel"),
+                     expires.isValid() ? expires.toLocalTime().toString(QStringLiteral("ddd HH:mm")) : QString()},
+                    {QStringLiteral("description"), desc.left(600)},
+                    {QStringLiteral("source"), QStringLiteral("NOAA NWS")},
+                });
+                if ((severity == QStringLiteral("Extreme") || severity == QStringLiteral("Severe"))
+                    && !id.isEmpty() && !m_notifiedAlertIds.contains(id)) {
+                    m_notifiedAlertIds.insert(id);
+                    sendDesktopNotification(
+                        QStringLiteral("%1 — %2").arg(locName, event),
+                        headline,
+                        severity == QStringLiteral("Extreme"));
+                }
+                if (alerts.size() >= 6) {
+                    break;
+                }
+            }
+            m_activeAlerts = alerts;
+            Q_EMIT alertsChanged();
+        });
+        return;
+    }
+
+    // 2. Official Meteoalarm / EUMETNET CAP Atom feeds for European countries
+    static const QHash<QString, QString> meteoalarmSlugs = {
+        {QStringLiteral("AT"), QStringLiteral("austria")},
+        {QStringLiteral("BE"), QStringLiteral("belgium")},
+        {QStringLiteral("BG"), QStringLiteral("bulgaria")},
+        {QStringLiteral("CH"), QStringLiteral("switzerland")},
+        {QStringLiteral("CY"), QStringLiteral("cyprus")},
+        {QStringLiteral("CZ"), QStringLiteral("czechia")},
+        {QStringLiteral("DE"), QStringLiteral("germany")},
+        {QStringLiteral("DK"), QStringLiteral("denmark")},
+        {QStringLiteral("EE"), QStringLiteral("estonia")},
+        {QStringLiteral("ES"), QStringLiteral("spain")},
+        {QStringLiteral("FI"), QStringLiteral("finland")},
+        {QStringLiteral("FR"), QStringLiteral("france")},
+        {QStringLiteral("GB"), QStringLiteral("united-kingdom")},
+        {QStringLiteral("GR"), QStringLiteral("greece")},
+        {QStringLiteral("HR"), QStringLiteral("croatia")},
+        {QStringLiteral("HU"), QStringLiteral("hungary")},
+        {QStringLiteral("IE"), QStringLiteral("ireland")},
+        {QStringLiteral("IS"), QStringLiteral("iceland")},
+        {QStringLiteral("IT"), QStringLiteral("italy")},
+        {QStringLiteral("LT"), QStringLiteral("lithuania")},
+        {QStringLiteral("LU"), QStringLiteral("luxembourg")},
+        {QStringLiteral("LV"), QStringLiteral("latvia")},
+        {QStringLiteral("NL"), QStringLiteral("netherlands")},
+        {QStringLiteral("NO"), QStringLiteral("norway")},
+        {QStringLiteral("PL"), QStringLiteral("poland")},
+        {QStringLiteral("PT"), QStringLiteral("portugal")},
+        {QStringLiteral("RO"), QStringLiteral("romania")},
+        {QStringLiteral("RS"), QStringLiteral("serbia")},
+        {QStringLiteral("SE"), QStringLiteral("sweden")},
+        {QStringLiteral("SI"), QStringLiteral("slovenia")},
+        {QStringLiteral("SK"), QStringLiteral("slovakia")},
+        {QStringLiteral("UA"), QStringLiteral("ukraine")},
+    };
+
+    const QString slug = meteoalarmSlugs.value(cc);
+    if (slug.isEmpty()) {
+        if (!m_activeAlerts.isEmpty()) {
+            m_activeAlerts.clear();
+            Q_EMIT alertsChanged();
+        }
+        return;
+    }
+
+    const QUrl url(QStringLiteral("https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-%1").arg(slug));
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = m_nam->get(req);
+    const QString cityLower = location.name.toLower();
+    const QString regionLower = location.region.toLower();
+    connect(reply, &QNetworkReply::finished, this, [this, reply, locId, locName = location.name, cityLower, regionLower]() {
+        reply->deleteLater();
+        if (m_settings->activeLocation().id != locId) {
+            return;
+        }
+        if (reply->error() != QNetworkReply::NoError) {
+            if (!m_activeAlerts.isEmpty()) {
+                m_activeAlerts.clear();
+                Q_EMIT alertsChanged();
+            }
+            return;
+        }
+
+        QXmlStreamReader xml(reply->readAll());
+        QVariantList matchedAlerts;
+        QVariantList nationalSevere;
+        QSet<QString> seenKeys;
+
+        bool inEntry = false;
+        QString id, title, event, severity, area, expiresStr, summary;
+        const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
+
+        while (!xml.atEnd()) {
+            xml.readNext();
+            if (xml.isStartElement()) {
+                const QString name = xml.name().toString();
+                if (name == QStringLiteral("entry")) {
+                    inEntry = true;
+                    id.clear();
+                    title.clear();
+                    event.clear();
+                    severity.clear();
+                    area.clear();
+                    expiresStr.clear();
+                    summary.clear();
+                } else if (inEntry) {
+                    if (name == QStringLiteral("id")) id = xml.readElementText().trimmed();
+                    else if (name == QStringLiteral("title")) title = xml.readElementText().trimmed();
+                    else if (name == QStringLiteral("event")) event = xml.readElementText().trimmed();
+                    else if (name == QStringLiteral("severity")) severity = xml.readElementText().trimmed();
+                    else if (name == QStringLiteral("areaDesc")) area = xml.readElementText().trimmed();
+                    else if (name == QStringLiteral("expires")) expiresStr = xml.readElementText().trimmed();
+                    else if (name == QStringLiteral("summary")) summary = xml.readElementText().trimmed();
+                }
+            } else if (xml.isEndElement() && xml.name().toString() == QStringLiteral("entry") && inEntry) {
+                inEntry = false;
+                const QDateTime expires = QDateTime::fromString(expiresStr, Qt::ISODate);
+                if (expires.isValid() && expires < nowUtc) {
+                    continue;
+                }
+                const QString effEvent = event.isEmpty() ? title : event;
+                if (effEvent.isEmpty()) {
+                    continue;
+                }
+                const QString areaLow = area.toLower();
+                const bool matchesArea = (!cityLower.isEmpty() && areaLow.contains(cityLower))
+                    || (!regionLower.isEmpty() && areaLow.contains(regionLower));
+                const bool isHighSev = (severity == QStringLiteral("Extreme") || severity == QStringLiteral("Severe"));
+                const QString dedup = effEvent + QLatin1Char('|') + area;
+                if (seenKeys.contains(dedup)) {
+                    continue;
+                }
+                seenKeys.insert(dedup);
+
+                const QVariantMap item{
+                    {QStringLiteral("id"), id},
+                    {QStringLiteral("event"), effEvent},
+                    {QStringLiteral("severity"), severity.isEmpty() ? QStringLiteral("Moderate") : severity},
+                    {QStringLiteral("headline"), title.isEmpty() ? effEvent : title},
+                    {QStringLiteral("area"), area},
+                    {QStringLiteral("expiresLabel"),
+                     expires.isValid() ? expires.toLocalTime().toString(QStringLiteral("ddd HH:mm")) : QString()},
+                    {QStringLiteral("description"), summary.left(500)},
+                    {QStringLiteral("source"), QStringLiteral("Meteoalarm")},
+                };
+
+                if (matchesArea) {
+                    matchedAlerts.append(item);
+                    if (isHighSev && !id.isEmpty() && !m_notifiedAlertIds.contains(id)) {
+                        m_notifiedAlertIds.insert(id);
+                        sendDesktopNotification(
+                            QStringLiteral("%1 — %2").arg(locName, effEvent),
+                            area.isEmpty() ? title : QStringLiteral("%1 (%2)").arg(title, area),
+                            severity == QStringLiteral("Extreme"));
+                    }
+                } else if (isHighSev && nationalSevere.size() < 3) {
+                    nationalSevere.append(item);
+                }
+            }
+        }
+
+        // Prefer alerts matching the active city/region; otherwise don't spam unrelated regions
+        // unless there's an active Severe/Extreme national warning.
+        m_activeAlerts = !matchedAlerts.isEmpty() ? matchedAlerts.mid(0, 5) : nationalSevere.mid(0, 2);
+        Q_EMIT alertsChanged();
+    });
+}
+
+void WeatherController::detectCurrentLocation()
+{
+    if (m_detectingLocation) {
+        return;
+    }
+    m_detectingLocation = true;
+    m_detectLocationError.clear();
+    Q_EMIT detectingLocationChanged();
+
+    QNetworkRequest req(QUrl(QStringLiteral("https://get.geojs.io/v1/ip/geo.json")));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+    QNetworkReply *reply = m_nam->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        reply->deleteLater();
+        m_detectingLocation = false;
+
+        if (reply->error() != QNetworkReply::NoError) {
+            m_detectLocationError = QStringLiteral("Could not detect location: %1").arg(reply->errorString());
+            Q_EMIT detectingLocationChanged();
+            return;
+        }
+
+        const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
+        const QString city = obj.value(QStringLiteral("city")).toString().trimmed();
+        const double lat = obj.value(QStringLiteral("latitude")).toString().toDouble();
+        const double lon = obj.value(QStringLiteral("longitude")).toString().toDouble();
+        if (city.isEmpty() || (qFuzzyIsNull(lat) && qFuzzyIsNull(lon))) {
+            m_detectLocationError = QStringLiteral("Location service returned no city coordinates.");
+            Q_EMIT detectingLocationChanged();
+            return;
+        }
+
+        LocationInfo loc;
+        loc.id = QStringLiteral("geoip_%1_%2").arg(lat, 0, 'f', 3).arg(lon, 0, 'f', 3);
+        loc.name = city;
+        loc.region = obj.value(QStringLiteral("region")).toString().trimmed();
+        loc.country = obj.value(QStringLiteral("country")).toString().trimmed();
+        loc.countryCode = obj.value(QStringLiteral("country_code")).toString().trimmed().toUpper();
+        loc.latitude = lat;
+        loc.longitude = lon;
+        loc.timezone = obj.value(QStringLiteral("timezone")).toString(QStringLiteral("auto"));
+
+        m_detectLocationError.clear();
+        Q_EMIT detectingLocationChanged();
+        addLocation(loc, true);
+    });
+}
+
+void WeatherController::inspectMapPoint(double lat, double lon)
+{
+    const int gen = ++m_inspectGeneration;
+    const QString coordLabel = QStringLiteral("%1°%2, %3°%4")
+                                   .arg(std::abs(lat), 0, 'f', 2)
+                                   .arg(lat >= 0 ? QStringLiteral("N") : QStringLiteral("S"))
+                                   .arg(std::abs(lon), 0, 'f', 2)
+                                   .arg(lon >= 0 ? QStringLiteral("E") : QStringLiteral("W"));
+
+    m_inspectedPoint = QVariantMap{
+        {QStringLiteral("loading"), true},
+        {QStringLiteral("valid"), false},
+        {QStringLiteral("latitude"), lat},
+        {QStringLiteral("longitude"), lon},
+        {QStringLiteral("coordLabel"), coordLabel},
+        {QStringLiteral("placeName"), coordLabel},
+        {QStringLiteral("region"), QString()},
+        {QStringLiteral("country"), QString()},
+        {QStringLiteral("countryCode"), QString()},
+        {QStringLiteral("error"), QString()},
+    };
+    Q_EMIT inspectedPointChanged();
+
+    // 1. Fetch instant point weather from Open-Meteo
+    QUrl wUrl(QStringLiteral("https://api.open-meteo.com/v1/forecast"));
+    QUrlQuery wq;
+    wq.addQueryItem(QStringLiteral("latitude"), QString::number(lat, 'f', 4));
+    wq.addQueryItem(QStringLiteral("longitude"), QString::number(lon, 'f', 4));
+    wq.addQueryItem(QStringLiteral("current"),
+                    QStringLiteral("temperature_2m,relative_humidity_2m,precipitation,weather_code,"
+                                   "pressure_msl,wind_speed_10m,wind_direction_10m,is_day"));
+    wq.addQueryItem(QStringLiteral("timezone"), QStringLiteral("auto"));
+    wUrl.setQuery(wq);
+
+    QNetworkRequest wReq(wUrl);
+    wReq.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+    QNetworkReply *wReply = m_nam->get(wReq);
+    connect(wReply, &QNetworkReply::finished, this, [this, wReply, gen]() {
+        wReply->deleteLater();
+        if (gen != m_inspectGeneration) {
+            return;
+        }
+        m_inspectedPoint.insert(QStringLiteral("loading"), false);
+        if (wReply->error() != QNetworkReply::NoError) {
+            m_inspectedPoint.insert(QStringLiteral("error"), wReply->errorString());
+            Q_EMIT inspectedPointChanged();
+            return;
+        }
+        const QJsonObject root = QJsonDocument::fromJson(wReply->readAll()).object();
+        const QJsonObject cur = root.value(QStringLiteral("current")).toObject();
+        const int wmo = cur.value(QStringLiteral("weather_code")).toInt();
+        const bool isDay = cur.value(QStringLiteral("is_day")).toInt(1) != 0;
+        const double tempC = cur.value(QStringLiteral("temperature_2m")).toDouble();
+        const double windKmh = cur.value(QStringLiteral("wind_speed_10m")).toDouble();
+        const int windDir = cur.value(QStringLiteral("wind_direction_10m")).toInt();
+        const double pressHpa = cur.value(QStringLiteral("pressure_msl")).toDouble(1013.25);
+        const double precipMm = cur.value(QStringLiteral("precipitation")).toDouble();
+        const int humidity = cur.value(QStringLiteral("relative_humidity_2m")).toInt();
+
+        m_inspectedPoint.insert(QStringLiteral("valid"), true);
+        m_inspectedPoint.insert(QStringLiteral("timezone"),
+                                root.value(QStringLiteral("timezone")).toString(QStringLiteral("auto")));
+        m_inspectedPoint.insert(QStringLiteral("tempText"), formatTemp(tempC));
+        m_inspectedPoint.insert(QStringLiteral("windText"),
+                                QStringLiteral("%1 %2").arg(formatWind(windKmh),
+                                                            WeatherUtils::windCompassDirection(windDir)));
+        m_inspectedPoint.insert(QStringLiteral("pressureText"), formatPressure(pressHpa));
+        m_inspectedPoint.insert(QStringLiteral("precipText"), formatPrecip(precipMm));
+        m_inspectedPoint.insert(QStringLiteral("humidityText"), QStringLiteral("%1%").arg(humidity));
+        m_inspectedPoint.insert(QStringLiteral("conditionText"), WeatherUtils::wmoToDescription(wmo));
+        m_inspectedPoint.insert(QStringLiteral("iconName"), WeatherUtils::wmoToIconName(wmo, isDay));
+        Q_EMIT inspectedPointChanged();
+    });
+
+    // 2. Free keyless reverse geocoding for human-readable place name
+    QUrl gUrl(QStringLiteral("https://api.bigdatacloud.net/data/reverse-geocode-client"));
+    QUrlQuery gq;
+    gq.addQueryItem(QStringLiteral("latitude"), QString::number(lat, 'f', 4));
+    gq.addQueryItem(QStringLiteral("longitude"), QString::number(lon, 'f', 4));
+    gq.addQueryItem(QStringLiteral("localityLanguage"), QStringLiteral("en"));
+    gUrl.setQuery(gq);
+
+    QNetworkRequest gReq(gUrl);
+    gReq.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+    QNetworkReply *gReply = m_nam->get(gReq);
+    connect(gReply, &QNetworkReply::finished, this, [this, gReply, gen]() {
+        gReply->deleteLater();
+        if (gen != m_inspectGeneration || gReply->error() != QNetworkReply::NoError) {
+            return;
+        }
+        const QJsonObject obj = QJsonDocument::fromJson(gReply->readAll()).object();
+        QString city = obj.value(QStringLiteral("city")).toString().trimmed();
+        if (city.isEmpty()) {
+            city = obj.value(QStringLiteral("locality")).toString().trimmed();
+        }
+        if (city.isEmpty()) {
+            city = obj.value(QStringLiteral("principalSubdivision")).toString().trimmed();
+        }
+        if (!city.isEmpty()) {
+            m_inspectedPoint.insert(QStringLiteral("placeName"), city);
+            m_inspectedPoint.insert(QStringLiteral("region"),
+                                    obj.value(QStringLiteral("principalSubdivision")).toString().trimmed());
+            m_inspectedPoint.insert(QStringLiteral("country"),
+                                    obj.value(QStringLiteral("countryName")).toString().trimmed());
+            m_inspectedPoint.insert(QStringLiteral("countryCode"),
+                                    obj.value(QStringLiteral("countryCode")).toString().trimmed().toUpper());
+            Q_EMIT inspectedPointChanged();
+        }
+    });
+}
+
+void WeatherController::clearInspectPoint()
+{
+    ++m_inspectGeneration;
+    if (!m_inspectedPoint.isEmpty()) {
+        m_inspectedPoint.clear();
+        Q_EMIT inspectedPointChanged();
+    }
+}
+
+void WeatherController::saveInspectedPointAsCity()
+{
+    if (!m_inspectedPoint.value(QStringLiteral("valid")).toBool()) {
+        return;
+    }
+    LocationInfo loc;
+    const double lat = m_inspectedPoint.value(QStringLiteral("latitude")).toDouble();
+    const double lon = m_inspectedPoint.value(QStringLiteral("longitude")).toDouble();
+    loc.id = QStringLiteral("pin_%1_%2").arg(lat, 0, 'f', 3).arg(lon, 0, 'f', 3);
+    loc.name = m_inspectedPoint.value(QStringLiteral("placeName")).toString();
+    loc.region = m_inspectedPoint.value(QStringLiteral("region")).toString();
+    loc.country = m_inspectedPoint.value(QStringLiteral("country")).toString();
+    loc.countryCode = m_inspectedPoint.value(QStringLiteral("countryCode")).toString();
+    loc.latitude = lat;
+    loc.longitude = lon;
+    loc.timezone = m_inspectedPoint.value(QStringLiteral("timezone"), QStringLiteral("auto")).toString();
+    addLocation(loc, true);
+    clearInspectPoint();
 }
 
 void WeatherController::fetchGridForViewport(double north, double south, double east, double west)

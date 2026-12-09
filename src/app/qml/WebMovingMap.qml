@@ -29,6 +29,7 @@ Item {
     function zoomOut() { mapBridge.zoomStepRequested(-1.0) }
     function recenter() { mapBridge.recenterRequested() }
     function refreshGrid() { mapBridge.gridRefreshRequested() }
+    function clearInspectPin() { mapBridge.clearInspectPinRequested() }
 
     function currentTileTpl() {
         if (root.layerKind === "overlay") {
@@ -99,6 +100,7 @@ Item {
         signal zoomStepRequested(double delta)
         signal recenterRequested()
         signal gridRefreshRequested()
+        signal clearInspectPinRequested()
 
         function requestGrid(north, south, east, west) {
             if (root.controller) {
@@ -129,6 +131,12 @@ Item {
         function reportZoomChanged(zoomLevel) {
             if (root.controller && root.controller.settings) {
                 root.controller.settings.lastMapZoom = zoomLevel
+            }
+        }
+
+        function reportMapClicked(lat, lon) {
+            if (root.controller) {
+                root.controller.inspectMapPoint(lat, lon)
             }
         }
     }

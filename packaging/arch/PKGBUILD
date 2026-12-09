@@ -1,0 +1,48 @@
+# Maintainer: colonelpanik <https://github.com/colonelpanik/plasmacast>
+pkgname=plasmacast
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Native KDE Plasma 6 weather app and panel widget with animated radar, satellite, lightning, AQI, and forecast maps"
+arch=('x86_64' 'aarch64')
+url="https://github.com/colonelpanik/plasmacast"
+license=('GPL-3.0-or-later')
+depends=(
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-webengine'
+  'qt6-webchannel'
+  'kirigami'
+  'kcoreaddons'
+  'kconfig'
+  'ki18n'
+  'kiconthemes'
+  'kwallet'
+  'kdbusaddons'
+  'kpackage'
+  'kquickcharts'
+  'libplasma'
+)
+makedepends=(
+  'cmake'
+  'ninja'
+  'extra-cmake-modules'
+  'git'
+)
+source=("git+${url}.git#branch=main")
+sha256sums=('SKIP')
+
+build() {
+  cmake -B build -S "$pkgname" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DBUILD_TESTING=ON
+  cmake --build build
+}
+
+check() {
+  ctest --test-dir build --output-on-failure
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}
