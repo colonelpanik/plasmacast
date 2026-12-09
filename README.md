@@ -26,34 +26,49 @@
       <sub><b>Forecast Dashboard</b> — Current conditions, mini radar, 24h chart &amp; 10-day outlook</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/screenshots/wind-particles.png" alt="PlasmaCast Animated Wind Streamlines"><br>
-      <sub><b>Animated Wind Streamlines</b> — Live moving particle flow with speed legend</sub>
+      <img src="assets/screenshots/rainfall.png" alt="PlasmaCast Rainfall Forecast"><br>
+      <sub><b>Rainfall Forecast</b> — 15 km global GDPS hourly precipitation rate</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/screenshots/pressure-isobars.png" alt="PlasmaCast Pressure and Isobars"><br>
-      <sub><b>Pressure &amp; Isobars</b> — 4 hPa synoptic contours with High / Low centers</sub>
+      <img src="assets/screenshots/ir-satellite.png" alt="PlasmaCast IR Satellite"><br>
+      <sub><b>IR Satellite</b> — Animated EUMETSAT MTG / GOES / Himawari cloud tops</sub>
     </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/dust-plumes.png" alt="PlasmaCast Dust Plumes"><br>
+      <sub><b>Dust Plumes</b> — EUMETSAT MTG Dust RGB &amp; NASA MODIS Aerosol</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/wind-particles.png" alt="PlasmaCast Animated Wind Streamlines"><br>
+      <sub><b>Animated Wind Streamlines</b> — Live moving particle flow with speed legend</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/pressure-isobars.png" alt="PlasmaCast Pressure and Isobars"><br>
+      <sub><b>Pressure &amp; Isobars</b> — 15 km synoptic 4 hPa contours with High / Low centers</sub>
+    </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
       <img src="assets/screenshots/air-quality.png" alt="PlasmaCast Live Air Quality"><br>
       <sub><b>Live Air Quality</b> — Measured WAQI ground-station AQI badges</sub>
     </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/plasma-widget.png" alt="PlasmaCast Plasma 6 Panel Widget" width="295"><br>
+      <sub><b>Plasma 6 Panel Widget</b> — Native QML popup (Overview, Radar &amp; Cities)</sub>
+    </td>
   </tr>
 </table>
-
-<p align="center">
-  <img src="assets/screenshots/plasma-widget.png" alt="PlasmaCast Plasma 6 Panel Widget" width="380"><br>
-  <sub><b>Plasma 6 Panel Widget</b> — Lightweight native QML popup (Overview, Radar &amp; Cities)</sub>
-</p>
 
 ## Highlights
 
 - **App + Widget, One Core** — Lightweight **Plasma 6 panel/desktop widget** (native Qt/QML radar, zero Chromium in `plasmashell`) paired with a full **Kirigami 6 desktop app** (`plasmacast`), synced live via `KConfigWatcher`.
 - **No API Key Required** — Powered by free, official open-data feeds with smart per-city auto-detection (plus optional **OpenWeatherMap** API key support stored securely in **KDE Wallet**):
-  - **Radar**: EUMETSAT MTG (Europe/Africa), DWD (Europe), IEM/NOAA NEXRAD (US), MSC GeoMet (Canada), RainViewer (Global fallback)
+  - **Radar**: EUMETSAT MTG (Europe/Africa), DWD Niederschlagsradar (Central EU), IEM/NOAA NEXRAD (US), MSC GeoMet (Canada), RainViewer (Global fallback)
   - **Satellite & Hazards**: EUMETSAT IR, Live Lightning, Storm Cells, Dust RGB & Wildfires • NOAA GOES-East/West & NWS Alerts • JMA Himawari-9 & MODIS Aerosol (NASA GIBS)
-  - **Forecast & Air Quality**: Open-Meteo 48h/10-day forecasts, worldwide city search, live **WAQI** ground-station AQI, and 24h animated **Wind Particles**, **Pressure & Isobars**, **Temperature**, **Clouds**, **Rain**, **Snow**, **Humidity**, **UV**, and **European Pollen**
+  - **Forecast & Air Quality**: Open-Meteo 48h/10-day forecasts, worldwide city search, live **WAQI** ground-station AQI, animated **Wind Particles**, European **Pollen**, and 24h **MSC GeoMet GDPS 15 km** global raster tiles for **Pressure & Isobars**, **Temperature**, **Clouds**, **Rain**, **Snowfall**, **Wind Gusts**, **Humidity**, and **UV Index**
 - **Region-Aware Maps** — Automatically shows only the layers with live data for the selected city, with unit-aware legends and HTTP 429 rate-limit indicators.
 
 ## Prerequisites
