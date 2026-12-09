@@ -369,7 +369,7 @@ Kirigami.Page {
                             case "clouds":
                             case "humidity": return "%"
                             case "precip": return legendCard.imperial ? "in/h" : "mm/h"
-                            case "snow": return "cm/h"
+                            case "snow": return legendCard.imperial ? "in/h" : "cm/h"
                             case "uv": return "Index"
                             case "aqi": return "US EPA AQI"
                             case "dust": return legendCard.inEumetsatDisk ? "MTG Dust RGB" : "MODIS AOD"
@@ -514,9 +514,9 @@ Kirigami.Page {
                     }
                 }
 
-                // EUMETSAT MTG Lightning Imager official gradient (1..20+ flashes / 5m)
+                // EUMETSAT MTG Lightning Imager & Wildfires (FRP) official YlOrRd gradient
                 Rectangle {
-                    visible: root.activeLayer === "lightning"
+                    visible: root.activeLayer === "lightning" || root.activeLayer === "fires"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -528,17 +528,28 @@ Kirigami.Page {
                     }
                 }
 
-                // Storms / Wildfires / NWS Alerts gradient
+                // EUMETSAT Storm Cells (RDT) polygon stage gradient (yellow -> orange -> red)
                 Rectangle {
                     visible: root.activeLayer === "storms"
-                             || root.activeLayer === "fires" || root.activeLayer === "us_alerts"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#fef08a" }
+                        GradientStop { position: 0.0; color: "#facc15" }
+                        GradientStop { position: 0.5; color: "#f97316" }
+                        GradientStop { position: 1.0; color: "#dc2626" }
+                    }
+                }
+
+                // NOAA NWS Watches / Warnings / Advisories gradient
+                Rectangle {
+                    visible: root.activeLayer === "us_alerts"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#38bdf8" }
                         GradientStop { position: 0.35; color: "#facc15" }
-                        GradientStop { position: 0.65; color: "#f97316" }
-                        GradientStop { position: 0.85; color: "#ef4444" }
+                        GradientStop { position: 0.68; color: "#f97316" }
+                        GradientStop { position: 0.88; color: "#ef4444" }
                         GradientStop { position: 1.0; color: "#e879f9" }
                     }
                 }
@@ -629,9 +640,9 @@ Kirigami.Page {
                     }
                 }
 
-                // UV / AQI / Pollen gradient
+                // UV / AQI gradient
                 Rectangle {
-                    visible: root.activeLayer === "uv" || root.activeLayer === "aqi" || root.activeLayer === "pollen"
+                    visible: root.activeLayer === "uv" || root.activeLayer === "aqi"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -640,6 +651,19 @@ Kirigami.Page {
                         GradientStop { position: 0.6; color: "#f97316" }
                         GradientStop { position: 0.82; color: "#ef4444" }
                         GradientStop { position: 1.0; color: "#9333ea" }
+                    }
+                }
+
+                // European Pollen gradient (matches POLLEN_STOPS in moving_map.js)
+                Rectangle {
+                    visible: root.activeLayer === "pollen"
+                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#86efac" }
+                        GradientStop { position: 0.33; color: "#facc15" }
+                        GradientStop { position: 0.67; color: "#f97316" }
+                        GradientStop { position: 1.00; color: "#dc2626" }
                     }
                 }
 
@@ -681,14 +705,14 @@ Kirigami.Page {
                             case "lightning": return ["1", "5", "10", "15", "20+"]
                             case "storms": return ["Growing", "Mature", "Severe"]
                             case "us_alerts": return ["Advisory", "Watch", "Warning"]
-                            case "fires": return ["Low", "Moderate", "High", "Extreme"]
+                            case "fires": return ["0", "50", "100", "150", "200", "255+"]
                             case "wind": return imp ? ["0", "8", "16", "27", "40+"] : ["0", "13", "25", "43", "65+"]
                             case "gusts": return imp ? ["0", "12", "28", "44", "62+"] : ["0", "20", "45", "70", "100+"]
-                            case "temp": return imp ? ["-4°", "23°", "59°", "75°", "108°"] : ["-20°", "-5°", "15°", "24°", "42°"]
+                            case "temp": return imp ? ["-4°", "23°", "52°", "79°", "108°"] : ["-20°", "-5°", "11°", "26°", "42°"]
                             case "pressure": return ["975 L", "995", "1013", "1030", "1042 H"]
                             case "clouds": return ["Clear", "25%", "60%", "Overcast"]
                             case "precip": return imp ? ["0.01", "0.04", "0.16", "0.4", "0.8+"] : ["0.2", "1", "4", "10", "20+"]
-                            case "snow": return ["0.1", "0.5", "2.0", "5+"]
+                            case "snow": return imp ? ["0.04", "0.2", "0.8", "2+"] : ["0.1", "0.5", "2.0", "5+"]
                             case "humidity": return ["10% Dry", "35%", "60%", "80%", "100%"]
                             case "uv": return ["1 Low", "3 Mod", "6 High", "8 V.Hi", "11+"]
                             case "aqi": return ["0 Good", "50 Mod", "100 USG", "150 Unh", "200+ Haz"]
