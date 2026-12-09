@@ -41,10 +41,20 @@ Kirigami.ScrollablePage {
         QQC2.SpinBox {
             Kirigami.FormData.label: "Auto-refresh interval (min):"
             from: 5
-            to: 60
+            to: 120
             stepSize: 5
+            editable: true
             value: controller.settings.refreshIntervalMinutes
             onValueModified: controller.settings.refreshIntervalMinutes = value
+        }
+
+        QQC2.Label {
+            text: "Automatically refreshes forecasts, radar, and open map layers every "
+                  + controller.settings.refreshIntervalMinutes + " min (default 30 min, minimum 5 min)."
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
+            opacity: 0.72
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
         }
 
         QQC2.ComboBox {

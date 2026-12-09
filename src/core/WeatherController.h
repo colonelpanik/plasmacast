@@ -93,6 +93,7 @@ public:
     QVariantList availableMapLayers() const;
 
     Q_INVOKABLE void refreshWeather();
+    Q_INVOKABLE void refreshAll();
     Q_INVOKABLE void addLocation(const PlasmaCast::LocationInfo &location, bool makeActive = true);
     Q_INVOKABLE void addSearchResult(int searchIndex);
     Q_INVOKABLE void removeLocation(int index);
@@ -131,6 +132,7 @@ Q_SIGNALS:
     void owmKeyTestChanged();
     void secretsUpdated();
     void radarSelectionChanged();
+    void periodicRefreshTriggered();
 
 private:
     void syncModelsFromSettings();

@@ -118,10 +118,7 @@ Kirigami.ApplicationWindow {
                 text: "Refresh Now"
                 icon.name: "view-refresh"
                 shortcut: "Ctrl+R"
-                onTriggered: {
-                    weatherController.refreshWeather()
-                    weatherController.radarModel.refresh()
-                }
+                onTriggered: weatherController.refreshAll()
             }
         ]
     }

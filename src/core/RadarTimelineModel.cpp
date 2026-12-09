@@ -20,11 +20,8 @@ RadarTimelineModel::RadarTimelineModel(QNetworkAccessManager *nam, QObject *pare
     m_playbackTimer.setInterval(m_playbackIntervalMs);
     connect(&m_playbackTimer, &QTimer::timeout, this, &RadarTimelineModel::onPlaybackTick);
 
-    // Refresh radar manifest every 5 minutes automatically
-    m_autoRefreshTimer.setInterval(5 * 60 * 1000);
-    connect(&m_autoRefreshTimer, &QTimer::timeout, this, &RadarTimelineModel::refresh);
-    m_autoRefreshTimer.start();
-
+    // Periodic refresh is coordinated by WeatherController using the user's
+    // configurable refreshIntervalMinutes setting (default 30 min, min 5 min).
     m_rateLimitTimer.setInterval(1000);
     connect(&m_rateLimitTimer, &QTimer::timeout, this, &RadarTimelineModel::onRateLimitTick);
 

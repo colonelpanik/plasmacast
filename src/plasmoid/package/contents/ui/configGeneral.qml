@@ -54,8 +54,9 @@ KCM.SimpleKCM {
         QQC2.SpinBox {
             Kirigami.FormData.label: "Refresh interval (minutes):"
             from: 5
-            to: 60
+            to: 120
             stepSize: 5
+            editable: true
             value: controller.settings.refreshIntervalMinutes
             onValueModified: controller.settings.refreshIntervalMinutes = value
         }

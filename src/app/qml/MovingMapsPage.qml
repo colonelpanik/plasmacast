@@ -110,20 +110,6 @@ Kirigami.Page {
         }
     }
 
-    Timer {
-        id: overlayAutoRefresh
-        interval: 5 * 60 * 1000
-        repeat: true
-        running: true
-        onTriggered: {
-            if (root.isOverlayLayer && root.controller) {
-                root.overlayFramesList = root.controller.overlayFramesForLayer(root.activeLayer)
-                root.overlayFrameIndex = root.isForecastOverlay(root.activeLayer)
-                    ? 0 : Math.max(0, root.overlayFramesList.length - 1)
-            }
-        }
-    }
-
     Connections {
         target: root.controller
         function onGridDataReady(gridData) {
@@ -138,6 +124,15 @@ Kirigami.Page {
         }
         function onRadarSelectionChanged() {
             root.ensureActiveLayerAvailable()
+        }
+        function onPeriodicRefreshTriggered() {
+            if (root.isOverlayLayer && root.controller) {
+                root.overlayFramesList = root.controller.overlayFramesForLayer(root.activeLayer)
+                root.overlayFrameIndex = root.isForecastOverlay(root.activeLayer)
+                    ? 0 : Math.max(0, root.overlayFramesList.length - 1)
+            } else if (root.isGridLayer) {
+                webMap.refreshGrid()
+            }
         }
     }
 
@@ -196,6 +191,12 @@ Kirigami.Page {
             overlayMaxNativeZoom: root.overlayFramesList && root.overlayFrameIndex >= 0 && root.overlayFrameIndex < root.overlayFramesList.length
                 ? root.overlayFramesList[root.overlayFrameIndex].maxNativeZoom : 11
             overlayAttribution: root.controller ? root.controller.overlayAttributionForLayer(root.activeLayer) : ""
+            animationFrames: root.isRadarLayer
+                ? (root.controller && root.controller.radarModel ? root.controller.radarModel.framesAsVariant : [])
+                : (root.isOverlayLayer ? root.overlayFramesList : [])
+            animationPlaying: root.isRadarLayer
+                ? (root.controller && root.controller.radarModel ? root.controller.radarModel.playing : false)
+                : (root.isOverlayLayer ? root.overlayPlaying : false)
         }
 
         NativeRadarMap {
@@ -460,15 +461,15 @@ Kirigami.Page {
                     }
                 }
 
-                // IEM / NOAA NEXRAD N0Q reflectivity gradient (10..65+ dBZ)
+                // IEM / NOAA NEXRAD N0Q reflectivity gradient (5..65+ dBZ)
                 Rectangle {
                     visible: root.activeLayer === "radar" && legendCard.radarSource === "nexrad"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.00; color: "#04e9e7" }
-                        GradientStop { position: 0.18; color: "#019ff4" }
-                        GradientStop { position: 0.34; color: "#00ff00" }
+                        GradientStop { position: 0.00; color: "#64a0c8" }
+                        GradientStop { position: 0.14; color: "#04e9e7" }
+                        GradientStop { position: 0.32; color: "#00ff00" }
                         GradientStop { position: 0.50; color: "#009000" }
                         GradientStop { position: 0.66; color: "#ffff00" }
                         GradientStop { position: 0.76; color: "#ff9000" }
@@ -497,20 +498,20 @@ Kirigami.Page {
                     }
                 }
 
-                // MSC GeoMet GDPS 15km Precipitation Rate official gradient (0.05..50+ mm/h)
+                // MSC GeoMet GDPS 15km Precipitation Rate official gradient (0.01..50+ mm/h)
                 Rectangle {
                     visible: root.activeLayer === "precip"
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0.00; color: "#00007f" }
-                        GradientStop { position: 0.16; color: "#0000e7" }
-                        GradientStop { position: 0.30; color: "#0078ff" }
-                        GradientStop { position: 0.44; color: "#19fce4" }
-                        GradientStop { position: 0.58; color: "#98fd65" }
-                        GradientStop { position: 0.72; color: "#fde400" }
-                        GradientStop { position: 0.84; color: "#fd6500" }
-                        GradientStop { position: 0.94; color: "#e60000" }
+                        GradientStop { position: 0.14; color: "#0000e7" }
+                        GradientStop { position: 0.28; color: "#007efd" }
+                        GradientStop { position: 0.42; color: "#19fce4" }
+                        GradientStop { position: 0.56; color: "#98fd65" }
+                        GradientStop { position: 0.70; color: "#fde400" }
+                        GradientStop { position: 0.82; color: "#fd6500" }
+                        GradientStop { position: 0.92; color: "#e70000" }
                         GradientStop { position: 1.00; color: "#7f0000" }
                     }
                 }
@@ -542,30 +543,35 @@ Kirigami.Page {
                     }
                 }
 
-                // EUMETSAT Storm Cells (RDT) polygon stage gradient (yellow -> orange -> red)
-                Rectangle {
+                // EUMETSAT Storm Cells (RDT) — renders red convective cell outlines (#ff0000)
+                RowLayout {
                     visible: root.activeLayer === "storms"
-                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#facc15" }
-                        GradientStop { position: 0.5; color: "#f97316" }
-                        GradientStop { position: 1.0; color: "#dc2626" }
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Rectangle {
+                        Layout.preferredWidth: 26
+                        Layout.preferredHeight: 12
+                        radius: 3
+                        color: "transparent"
+                        border.color: "#ff0000"
+                        border.width: 2.5
+                    }
+                    QQC2.Label {
+                        text: "Active convective storm cell outline"
+                        font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                        opacity: 0.85
                     }
                 }
 
-                // NOAA NWS Watches / Warnings / Advisories gradient
-                Rectangle {
+                // NOAA NWS Watches / Warnings / Advisories categorical chips
+                RowLayout {
                     visible: root.activeLayer === "us_alerts"
-                    Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#38bdf8" }
-                        GradientStop { position: 0.35; color: "#facc15" }
-                        GradientStop { position: 0.68; color: "#f97316" }
-                        GradientStop { position: 0.88; color: "#ef4444" }
-                        GradientStop { position: 1.0; color: "#e879f9" }
-                    }
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 4; color: "#38bdf8" }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 4; color: "#facc15" }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 4; color: "#ef4444" }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 4; color: "#d946ef" }
                 }
 
                 // Wind Streamlines gradient (Open-Meteo animated particles)
@@ -606,12 +612,13 @@ Kirigami.Page {
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0.00; color: "#00008a" }
-                        GradientStop { position: 0.18; color: "#001af4" }
-                        GradientStop { position: 0.32; color: "#00cefd" }
-                        GradientStop { position: 0.45; color: "#71fc86" }
-                        GradientStop { position: 0.58; color: "#fef600" }
-                        GradientStop { position: 0.72; color: "#fd6000" }
-                        GradientStop { position: 0.86; color: "#ce0000" }
+                        GradientStop { position: 0.13; color: "#0000db" }
+                        GradientStop { position: 0.25; color: "#0081fd" }
+                        GradientStop { position: 0.38; color: "#2cf995" }
+                        GradientStop { position: 0.50; color: "#bafd43" }
+                        GradientStop { position: 0.63; color: "#fdb200" }
+                        GradientStop { position: 0.75; color: "#f92500" }
+                        GradientStop { position: 0.88; color: "#a40000" }
                         GradientStop { position: 1.00; color: "#6d0000" }
                     }
                 }
@@ -623,12 +630,13 @@ Kirigami.Page {
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0.00; color: "#000086" }
-                        GradientStop { position: 0.18; color: "#0004da" }
-                        GradientStop { position: 0.32; color: "#006cfd" }
-                        GradientStop { position: 0.46; color: "#24fcd9" }
-                        GradientStop { position: 0.58; color: "#d9fd24" }
-                        GradientStop { position: 0.72; color: "#fc7301" }
-                        GradientStop { position: 0.86; color: "#da0500" }
+                        GradientStop { position: 0.13; color: "#0000be" }
+                        GradientStop { position: 0.25; color: "#0043ef" }
+                        GradientStop { position: 0.38; color: "#13baea" }
+                        GradientStop { position: 0.50; color: "#7ffd7f" }
+                        GradientStop { position: 0.63; color: "#e8c115" }
+                        GradientStop { position: 0.75; color: "#f14800" }
+                        GradientStop { position: 0.88; color: "#c20000" }
                         GradientStop { position: 1.00; color: "#950000" }
                     }
                 }
@@ -640,12 +648,13 @@ Kirigami.Page {
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0.00; color: "#00009e" }
-                        GradientStop { position: 0.18; color: "#001efd" }
-                        GradientStop { position: 0.34; color: "#00c8fd" }
-                        GradientStop { position: 0.48; color: "#60fc9d" }
-                        GradientStop { position: 0.62; color: "#eafd13" }
-                        GradientStop { position: 0.76; color: "#fd8800" }
-                        GradientStop { position: 0.88; color: "#f10d00" }
+                        GradientStop { position: 0.13; color: "#000ae1" }
+                        GradientStop { position: 0.25; color: "#0082fd" }
+                        GradientStop { position: 0.38; color: "#28f3d5" }
+                        GradientStop { position: 0.50; color: "#a3fd5a" }
+                        GradientStop { position: 0.63; color: "#f8ce05" }
+                        GradientStop { position: 0.75; color: "#fd4f00" }
+                        GradientStop { position: 0.88; color: "#d00300" }
                         GradientStop { position: 1.00; color: "#9e0000" }
                     }
                 }
@@ -657,10 +666,11 @@ Kirigami.Page {
                     border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#202020" }
-                        GradientStop { position: 0.33; color: "#575757" }
-                        GradientStop { position: 0.66; color: "#989898" }
-                        GradientStop { position: 1.0; color: "#f5f5f5" }
+                        GradientStop { position: 0.00; color: "#202020" }
+                        GradientStop { position: 0.25; color: "#4e4e4e" }
+                        GradientStop { position: 0.50; color: "#868686" }
+                        GradientStop { position: 0.75; color: "#c6c6c6" }
+                        GradientStop { position: 1.00; color: "#f5f5f5" }
                     }
                 }
 
@@ -670,12 +680,14 @@ Kirigami.Page {
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.00; color: "#0000e2" }
-                        GradientStop { position: 0.22; color: "#009afd" }
-                        GradientStop { position: 0.42; color: "#4afcb3" }
-                        GradientStop { position: 0.58; color: "#e7fe17" }
-                        GradientStop { position: 0.74; color: "#fd7a00" }
-                        GradientStop { position: 0.88; color: "#e00000" }
+                        GradientStop { position: 0.00; color: "#e5e7eb" }
+                        GradientStop { position: 0.13; color: "#0000b5" }
+                        GradientStop { position: 0.25; color: "#0049fd" }
+                        GradientStop { position: 0.38; color: "#04fcfa" }
+                        GradientStop { position: 0.50; color: "#98fd65" }
+                        GradientStop { position: 0.63; color: "#fdcc00" }
+                        GradientStop { position: 0.75; color: "#fd3a00" }
+                        GradientStop { position: 0.88; color: "#b30000" }
                         GradientStop { position: 1.00; color: "#740000" }
                     }
                 }
@@ -687,12 +699,14 @@ Kirigami.Page {
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0.00; color: "#96d600" }
-                        GradientStop { position: 0.22; color: "#fbe200" }
-                        GradientStop { position: 0.40; color: "#fe8100" }
-                        GradientStop { position: 0.54; color: "#be0d3e" }
-                        GradientStop { position: 0.70; color: "#794cb5" }
-                        GradientStop { position: 0.86; color: "#a67ae3" }
-                        GradientStop { position: 1.00; color: "#ebbefe" }
+                        GradientStop { position: 0.13; color: "#f6e948" }
+                        GradientStop { position: 0.25; color: "#eba054" }
+                        GradientStop { position: 0.38; color: "#d9291c" }
+                        GradientStop { position: 0.50; color: "#4b1e87" }
+                        GradientStop { position: 0.63; color: "#8f63cc" }
+                        GradientStop { position: 0.75; color: "#d4a7fe" }
+                        GradientStop { position: 0.88; color: "#fed5fe" }
+                        GradientStop { position: 1.00; color: "#fefefe" }
                     }
                 }
 
@@ -739,15 +753,17 @@ Kirigami.Page {
                     Layout.fillWidth: true; Layout.preferredHeight: 10; radius: 5
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#fde047" }
-                        GradientStop { position: 0.4; color: "#f59e0b" }
-                        GradientStop { position: 0.75; color: "#d97706" }
-                        GradientStop { position: 1.0; color: "#9a3412" }
+                        GradientStop { position: 0.00; color: "#fffdcd" }
+                        GradientStop { position: 0.25; color: "#ffcd50" }
+                        GradientStop { position: 0.50; color: "#ff731e" }
+                        GradientStop { position: 0.75; color: "#e3110b" }
+                        GradientStop { position: 1.00; color: "#7d000e" }
                     }
                 }
 
                 // Scale labels row
                 RowLayout {
+                    visible: root.activeLayer !== "storms"
                     Layout.fillWidth: true
                     spacing: 4
 
@@ -758,22 +774,22 @@ Kirigami.Page {
                             switch (root.activeLayer) {
                             case "satellite": return ["Clear/Warm", "Mid Cloud", "Cold Tops"]
                             case "lightning": return ["1", "5", "10", "15", "20+"]
-                            case "storms": return ["Growing", "Mature", "Severe"]
-                            case "us_alerts": return ["Advisory", "Watch", "Warning"]
+                            case "storms": return []
+                            case "us_alerts": return ["Advisory", "Watch", "Warning", "Extreme"]
                             case "fires": return ["0", "50", "100", "150", "200", "255+"]
                             case "wind": return imp ? ["0", "8", "16", "27", "40+"] : ["0", "13", "25", "43", "65+"]
                             case "gusts": return imp ? ["17", "29", "46", "63", "72+"] : ["28", "46", "74", "102", "117+"]
                             case "temp": return imp ? ["-40°", "-4°", "32°", "68°", "104°"] : ["-40°", "-20°", "0°", "20°", "40°"]
-                            case "pressure": return ["940 L", "975", "1013", "1045", "1080 H"]
-                            case "clouds": return ["0% Clear", "30%", "60%", "100% Overcast"]
-                            case "precip": return imp ? ["0.002", "0.02", "0.04", "0.2", "0.4", "2+"] : ["0.05", "0.5", "1", "5", "10", "50+"]
-                            case "snow": return imp ? ["0.04", "0.2", "1.0", "4", "10", "40+"] : ["0.1", "0.5", "2.5", "10", "25", "100+"]
-                            case "humidity": return ["10% Dry", "35%", "60%", "80%", "100%"]
-                            case "uv": return ["1 Low", "4 Mod", "7 High", "10 V.Hi", "14+ Ext"]
+                            case "pressure": return ["940 L", "975", "1010", "1045", "1080 H"]
+                            case "clouds": return ["0%", "25%", "50%", "75%", "100%"]
+                            case "precip": return imp ? ["0.001", "0.004", "0.02", "0.2", "0.8", "2+"] : ["0.01", "0.1", "0.5", "5", "20", "50+"]
+                            case "snow": return imp ? ["0.04", "0.4", "2", "4", "10", "40+"] : ["0.1", "1", "5", "10", "25", "100+"]
+                            case "humidity": return ["0%", "25%", "50%", "75%", "100%"]
+                            case "uv": return ["1", "5", "9", "13", "17", "21"]
                             case "aqi": return ["0 Good", "50 Mod", "100 USG", "150 Unh", "200+ Haz"]
                             case "dust": return legendCard.inEumetsatDisk
                                 ? ["Clear/Low", "Cirrus", "High Cloud", "Dust Plume"]
-                                : ["0.1 Light", "0.4 Mod", "0.7 Heavy", "1.0+ Dense"]
+                                : ["0.0", "0.2", "0.4", "0.6", "1.0+"]
                             case "pollen": return ["Low", "Mod", "High", "V.High"]
                             default:
                                 switch (legendCard.radarSource) {
@@ -849,6 +865,101 @@ Kirigami.Page {
             ]
         }
 
+        // Visual Frame Download Progress Pill when motion/animation is active
+        Rectangle {
+            id: frameProgressPill
+            readonly property bool activeTileAnim: root.useWebMovingMap && (root.isRadarLayer || root.isOverlayLayer)
+                && webMap.animationPlaying && webMap.framesTotalCount > 1
+            property bool showReadyBrief: false
+
+            Timer {
+                id: readyHideTimer
+                interval: 2200
+                repeat: false
+                onTriggered: frameProgressPill.showReadyBrief = false
+            }
+
+            Connections {
+                target: webMap
+                function onFramesRemainingCountChanged() {
+                    if (frameProgressPill.activeTileAnim && webMap.framesRemainingCount === 0 && webMap.framesTotalCount > 1) {
+                        frameProgressPill.showReadyBrief = true
+                        readyHideTimer.restart()
+                    } else if (webMap.framesRemainingCount > 0) {
+                        frameProgressPill.showReadyBrief = false
+                        readyHideTimer.stop()
+                    }
+                }
+                function onAnimationPlayingChanged() {
+                    if (!webMap.animationPlaying) {
+                        frameProgressPill.showReadyBrief = false
+                        readyHideTimer.stop()
+                    }
+                }
+            }
+
+            visible: activeTileAnim && (webMap.framesRemainingCount > 0 || showReadyBrief)
+            anchors.bottom: root.isRadarLayer ? radarBar.top : overlayBar.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottomMargin: rateLimitBanner.visible ? (rateLimitBanner.height + Kirigami.Units.largeSpacing) : Kirigami.Units.smallSpacing
+            z: 24
+            radius: 9
+            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.94)
+            border.color: webMap.framesRemainingCount === 0
+                ? Qt.alpha(Kirigami.Theme.positiveTextColor, 0.5)
+                : Qt.alpha(Kirigami.Theme.highlightColor, 0.45)
+            implicitWidth: Math.min(parent.width - 32, Math.max(290, fpLayout.implicitWidth + 24))
+            implicitHeight: fpLayout.implicitHeight + 12
+
+            ColumnLayout {
+                id: fpLayout
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                anchors.topMargin: 6
+                anchors.bottomMargin: 6
+                spacing: 4
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    QQC2.BusyIndicator {
+                        visible: webMap.framesRemainingCount > 0
+                        running: visible
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                    }
+
+                    Kirigami.Icon {
+                        visible: webMap.framesRemainingCount === 0
+                        source: "checkmark"
+                        color: Kirigami.Theme.positiveTextColor
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                    }
+
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: webMap.framesRemainingCount > 0
+                            ? ("Downloading frames: " + webMap.framesLoadedCount + " / " + webMap.framesTotalCount
+                               + " (" + webMap.framesRemainingCount + " left)")
+                            : ("All " + webMap.framesTotalCount + " frames cached — smooth playback")
+                        font.bold: true
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    }
+                }
+
+                QQC2.ProgressBar {
+                    visible: webMap.framesRemainingCount > 0
+                    Layout.fillWidth: true
+                    from: 0
+                    to: Math.max(1, webMap.framesTotalCount)
+                    value: webMap.framesLoadedCount
+                }
+            }
+        }
+
         // Bottom Floating Controls: Radar timeline OR Overlay timeline OR 24h Forecast timeline
         RadarTimelineBar {
             id: radarBar
@@ -862,6 +973,7 @@ Kirigami.Page {
         }
 
         Rectangle {
+            id: overlayBar
             visible: root.isOverlayLayer && root.useWebMovingMap
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter

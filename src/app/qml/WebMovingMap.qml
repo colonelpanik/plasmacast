@@ -16,12 +16,19 @@ Item {
     property var overlayExtraTileUrlTemplates: []
     property int overlayMaxNativeZoom: 11
     property string overlayAttribution: ""
+    property var animationFrames: []
+    property bool animationPlaying: false
+
+    property int framesLoadedCount: 0
+    property int framesTotalCount: 0
+    property int framesRemainingCount: 0
 
     readonly property bool isDarkUi: Kirigami.Theme.backgroundColor.hslLightness < 0.5
 
     function zoomIn() { mapBridge.zoomStepRequested(1.0) }
     function zoomOut() { mapBridge.zoomStepRequested(-1.0) }
     function recenter() { mapBridge.recenterRequested() }
+    function refreshGrid() { mapBridge.gridRefreshRequested() }
 
     function currentTileTpl() {
         if (root.layerKind === "overlay") {
@@ -76,6 +83,8 @@ Item {
         property double overlayOpacity: root.overlayOpacity
         property int forecastFrameIndex: root.forecastFrameIndex
         property bool mapVisible: root.visible
+        property var animationFrames: root.animationFrames
+        property bool animationPlaying: root.animationPlaying
         property double cityLat: root.controller && root.controller.activeLocation ? root.controller.activeLocation.latitude : 40.71427
         property double cityLon: root.controller && root.controller.activeLocation ? root.controller.activeLocation.longitude : -74.00597
         property string cityName: root.controller && root.controller.activeLocation ? root.controller.activeLocation.name : ""
@@ -88,6 +97,7 @@ Item {
         signal aqGridPayloadReceived(var grid)
         signal zoomStepRequested(double delta)
         signal recenterRequested()
+        signal gridRefreshRequested()
 
         function requestGrid(north, south, east, west) {
             if (root.controller) {
@@ -106,6 +116,14 @@ Item {
                 root.controller.radarModel.notifyRateLimited(retrySeconds)
             }
         }
+
+        function reportFrameDownloadProgress(loaded, total) {
+            const safeTotal = Math.max(0, total)
+            const safeLoaded = Math.max(0, Math.min(safeTotal, loaded))
+            root.framesTotalCount = safeTotal
+            root.framesLoadedCount = safeLoaded
+            root.framesRemainingCount = Math.max(0, safeTotal - safeLoaded)
+        }
     }
 
     function pushVisualConfig() {
@@ -123,7 +141,9 @@ Item {
             radarAttribution: root.currentTileAttribution(),
             overlayOpacity: root.overlayOpacity,
             forecastFrameIndex: root.forecastFrameIndex,
-            mapVisible: root.visible
+            mapVisible: root.visible,
+            animationFrames: root.animationFrames || [],
+            animationPlaying: root.animationPlaying
         })
     }
 
@@ -132,6 +152,8 @@ Item {
     onLayerKindChanged: pushVisualConfig()
     onIsDarkUiChanged: pushVisualConfig()
     onOverlayOpacityChanged: pushVisualConfig()
+    onAnimationFramesChanged: pushVisualConfig()
+    onAnimationPlayingChanged: pushVisualConfig()
     onOverlayTileUrlTemplateChanged: {
         if (root.layerKind === "overlay") {
             mapBridge.radarFrameChanged(root.overlayTileUrlTemplate,

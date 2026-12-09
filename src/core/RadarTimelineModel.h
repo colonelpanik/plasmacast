@@ -149,7 +149,6 @@ private:
     QNetworkAccessManager *m_nam = nullptr;
     QPointer<QNetworkReply> m_activeReply;
     QTimer m_playbackTimer;
-    QTimer m_autoRefreshTimer;
     QTimer m_rateLimitTimer;
 
     QVector<RadarFrame> m_frames;

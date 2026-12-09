@@ -30,7 +30,7 @@ void AppSettings::loadFromConfig()
     KConfigGroup general = m_config->group(QStringLiteral("General"));
     m_unitSystem = general.readEntry(QStringLiteral("unitSystem"), QStringLiteral("metric"));
     m_refreshIntervalMinutes = std::clamp(
-        general.readEntry(QStringLiteral("refreshIntervalMinutes"), 10), 5, 60);
+        general.readEntry(QStringLiteral("refreshIntervalMinutes"), 30), 5, 120);
     m_weatherProvider = general.readEntry(QStringLiteral("weatherProvider"),
                                           QStringLiteral("open-meteo"));
     m_radarSource = general.readEntry(QStringLiteral("radarSource"), QStringLiteral("auto"));
@@ -144,7 +144,7 @@ void AppSettings::setUnitSystem(const QString &unitSystem)
 
 void AppSettings::setRefreshIntervalMinutes(int minutes)
 {
-    const int clamped = std::clamp(minutes, 5, 60);
+    const int clamped = std::clamp(minutes, 5, 120);
     if (m_refreshIntervalMinutes == clamped) {
         return;
     }

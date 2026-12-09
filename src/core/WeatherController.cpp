@@ -67,7 +67,7 @@ WeatherController::WeatherController(QObject *parent)
         }
     });
 
-    connect(&m_refreshTimer, &QTimer::timeout, this, &WeatherController::refreshWeather);
+    connect(&m_refreshTimer, &QTimer::timeout, this, &WeatherController::refreshAll);
 
     syncModelsFromSettings();
     m_hourlyModel->setImperial(m_settings->isImperial());
@@ -408,6 +408,15 @@ void WeatherController::updateRefreshTimer()
     if (!m_refreshTimer.isActive()) {
         m_refreshTimer.start();
     }
+}
+
+void WeatherController::refreshAll()
+{
+    refreshWeather();
+    if (m_radarModel) {
+        m_radarModel->refresh();
+    }
+    Q_EMIT periodicRefreshTriggered();
 }
 
 void WeatherController::refreshWeather()

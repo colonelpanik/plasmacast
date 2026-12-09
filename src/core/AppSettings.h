@@ -72,7 +72,7 @@ private:
     KConfigWatcher::Ptr m_watcher;
 
     QString m_unitSystem = QStringLiteral("metric");
-    int m_refreshIntervalMinutes = 10;
+    int m_refreshIntervalMinutes = 30;
     QString m_weatherProvider = QStringLiteral("open-meteo");
     QString m_radarSource = QStringLiteral("auto");
     QString m_owmMapLayer = QStringLiteral("precipitation_new");

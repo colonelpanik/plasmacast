@@ -49,6 +49,10 @@
     radarAttr: "",
     overlayOpacity: 0.76,
     forecastFrameIndex: 0,
+    animFrames: [],
+    animPlaying: false,
+    lastReportedLoaded: -1,
+    lastReportedTotal: -1,
     gridData: null,
     aqGridData: null,
     dirtyBase: true,
@@ -59,8 +63,9 @@
 
   let bridge = null;
   let gridFetchTimer = null;
+  let progressTimer = null;
   const tileCache = new Map();
-  const MAX_CACHE = 420;
+  const MAX_CACHE = 900;
 
   function clampLat(lat) {
     return Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
@@ -232,11 +237,15 @@
       entry.loaded = true;
       if (isRadar) {
         state.radarConsecutiveErrors = 0;
+        scheduleProgressUpdate();
       }
-      onReady();
+      if (onReady) onReady();
     };
     img.onerror = () => {
       entry.failed = true;
+      if (isRadar) {
+        scheduleProgressUpdate();
+      }
       if (isRadar && state.layerKind === "radar") {
         state.radarConsecutiveErrors++;
         if (state.radarConsecutiveErrors >= 3) {
@@ -254,12 +263,126 @@
             state.radarConsecutiveErrors = 0;
             state.dirtyRadar = true;
             updateAttribution();
+            scheduleProgressUpdate();
           }
         }
       }, 65000);
     };
     img.src = url;
     return entry;
+  }
+
+  function getVisibleTileCoords(maxNativeZoom) {
+    const z = Math.max(2, Math.min(maxNativeZoom, Math.round(state.zoom)));
+    const tileScale = Math.pow(2, state.zoom - z);
+    const tileDrawSize = TILE_SIZE * tileScale;
+    const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+    const topLeftX = c.x - state.width * 0.5;
+    const topLeftY = c.y - state.height * 0.5;
+    const minTx = Math.floor(topLeftX / tileDrawSize);
+    const maxTx = Math.floor((topLeftX + state.width) / tileDrawSize);
+    const minTy = Math.floor(topLeftY / tileDrawSize);
+    const maxTy = Math.floor((topLeftY + state.height) / tileDrawSize);
+    const count = 1 << z;
+    const coords = [];
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      if (ty < 0 || ty >= count) continue;
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        const wx = ((tx % count) + count) % count;
+        coords.push([z, wx, ty]);
+      }
+    }
+    return coords;
+  }
+
+  function isFrameFullyCached(frame, coords) {
+    if (!frame || !frame.tileUrlTemplate) return true;
+    const tpls = [frame.tileUrlTemplate];
+    if (Array.isArray(frame.extraTileUrlTemplates)) {
+      for (let i = 0; i < frame.extraTileUrlTemplates.length; i++) {
+        if (frame.extraTileUrlTemplates[i]) tpls.push(frame.extraTileUrlTemplates[i]);
+      }
+    }
+    for (let t = 0; t < tpls.length; t++) {
+      for (let k = 0; k < coords.length; k++) {
+        const url = resolveTileUrl(tpls[t], coords[k][0], coords[k][1], coords[k][2]);
+        const entry = tileCache.get(url);
+        if (!entry || (!entry.loaded && !entry.failed)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  function prefetchFrame(frame, coords) {
+    if (!frame || !frame.tileUrlTemplate) return;
+    if (Date.now() < state.radarCooldownUntil) return;
+    const tpls = [frame.tileUrlTemplate];
+    if (Array.isArray(frame.extraTileUrlTemplates)) {
+      for (let i = 0; i < frame.extraTileUrlTemplates.length; i++) {
+        if (frame.extraTileUrlTemplates[i]) tpls.push(frame.extraTileUrlTemplates[i]);
+      }
+    }
+    for (let t = 0; t < tpls.length; t++) {
+      for (let k = 0; k < coords.length; k++) {
+        const url = resolveTileUrl(tpls[t], coords[k][0], coords[k][1], coords[k][2]);
+        if (!tileCache.has(url)) {
+          getTileImage(url, null, true);
+        }
+      }
+    }
+  }
+
+  function updateFrameDownloadProgress() {
+    if (!bridge || !bridge.reportFrameDownloadProgress) return;
+    const usesTiles = (state.layerKind === "radar" || state.layerKind === "overlay");
+    const frames = Array.isArray(state.animFrames) ? state.animFrames : [];
+    if (!state.mapVisible || !usesTiles || frames.length <= 1) {
+      if (state.lastReportedLoaded !== 0 || state.lastReportedTotal !== 0) {
+        state.lastReportedLoaded = 0;
+        state.lastReportedTotal = 0;
+        bridge.reportFrameDownloadProgress(0, 0);
+      }
+      return;
+    }
+
+    const maxZ = frames[0].maxNativeZoom || state.radarMaxZoom || 10;
+    const coords = getVisibleTileCoords(maxZ);
+    if (coords.length === 0) return;
+
+    let loaded = 0;
+    const uncachedIndices = [];
+    for (let i = 0; i < frames.length; i++) {
+      if (isFrameFullyCached(frames[i], coords)) {
+        loaded++;
+      } else {
+        uncachedIndices.push(i);
+      }
+    }
+
+    if (loaded !== state.lastReportedLoaded || frames.length !== state.lastReportedTotal) {
+      state.lastReportedLoaded = loaded;
+      state.lastReportedTotal = frames.length;
+      bridge.reportFrameDownloadProgress(loaded, frames.length);
+    }
+
+    // While playing, actively prefetch up to 2 uncached frames at a time
+    // (limit RainViewer to 1 frame ahead to respect its rate limit)
+    if (state.animPlaying && uncachedIndices.length > 0 && Date.now() >= state.radarCooldownUntil) {
+      const firstUrl = frames[0].tileUrlTemplate || "";
+      const maxConcurrentFrames = firstUrl.indexOf("rainviewer") !== -1 ? 1 : 2;
+      let started = 0;
+      for (let i = 0; i < uncachedIndices.length && started < maxConcurrentFrames; i++) {
+        prefetchFrame(frames[uncachedIndices[i]], coords);
+        started++;
+      }
+    }
+  }
+
+  function scheduleProgressUpdate() {
+    clearTimeout(progressTimer);
+    progressTimer = setTimeout(updateFrameDownloadProgress, 90);
   }
 
   function drawTileLayer(ctx, tpl, maxNativeZoom, opacity, clearFirst, onTileLoaded, padTiles, isRadar) {
@@ -939,6 +1062,7 @@
     }
     markAllDirty();
     scheduleGridFetch(false);
+    scheduleProgressUpdate();
   }
 
   function renderLoop() {
@@ -1052,6 +1176,7 @@
     dragging = false;
     container.classList.remove("dragging");
     scheduleGridFetch(false);
+    scheduleProgressUpdate();
   });
 
   function zoomAround(delta, sx, sy) {
@@ -1069,6 +1194,7 @@
     state.centerLon = nextCenter.lon;
     markAllDirty();
     scheduleGridFetch(false);
+    scheduleProgressUpdate();
   }
 
   container.addEventListener("wheel", (e) => {
@@ -1098,12 +1224,15 @@
     state.radarAttr = cfg.radarAttribution || "";
     state.overlayOpacity = cfg.overlayOpacity || 0.76;
     state.forecastFrameIndex = cfg.forecastFrameIndex || 0;
+    if (Array.isArray(cfg.animationFrames)) state.animFrames = cfg.animationFrames;
+    if (typeof cfg.animationPlaying === "boolean") state.animPlaying = cfg.animationPlaying;
     if (typeof cfg.mapVisible === "boolean") state.mapVisible = cfg.mapVisible;
     if (typeof cfg.cityLat === "number") state.cityLat = cfg.cityLat;
     if (typeof cfg.cityLon === "number") state.cityLon = cfg.cityLon;
     if (typeof cfg.cityName === "string") state.cityName = cfg.cityName;
     updateAttribution();
     markAllDirty();
+    scheduleProgressUpdate();
   }
 
   function initWebChannel() {
@@ -1191,6 +1320,12 @@
         state.centerLon = state.cityLon;
         markAllDirty();
         scheduleGridFetch(true);
+      });
+
+      bridge.gridRefreshRequested.connect(() => {
+        if (state.layerKind === "weatherGrid" || state.layerKind === "aqGrid") {
+          scheduleGridFetch(true);
+        }
       });
 
       resizeCanvases();
