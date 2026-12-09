@@ -15,14 +15,81 @@ Item {
     property double maxZoom: 13.0
     property bool showCityMarker: true
     property bool compactControls: false
+    property bool showZoomControls: true
+    property string layerId: "radar"
     property real topInset: 0
 
+    property int overlayRefreshTick: 0
+
     readonly property bool isDarkUi: Kirigami.Theme.backgroundColor.hslLightness < 0.5
+    readonly property string effectiveLayerId: {
+        const req = root.layerId || "radar"
+        if (req === "radar" || !root.controller) {
+            return "radar"
+        }
+        const avail = root.controller.availableMapLayers
+        if (avail && avail.length > 0) {
+            for (let i = 0; i < avail.length; ++i) {
+                if (avail[i].id === req) {
+                    return req
+                }
+            }
+            return "radar"
+        }
+        return req
+    }
+    readonly property bool isForecastOverlayLayer: effectiveLayerId === "snow" || effectiveLayerId === "precip"
+        || effectiveLayerId === "pressure" || effectiveLayerId === "humidity"
+        || effectiveLayerId === "temp" || effectiveLayerId === "clouds"
+        || effectiveLayerId === "gusts" || effectiveLayerId === "uv"
+    readonly property bool isCanvasGridLayer: effectiveLayerId === "wind" || effectiveLayerId === "pollen"
+    readonly property var activeOverlayFrame: {
+        // Bind to refresh tick and active location so tiles update automatically
+        const _tick = root.overlayRefreshTick
+        const _loc = root.controller ? root.controller.activeLocation : null
+        if (!root.controller || root.effectiveLayerId === "radar" || root.isCanvasGridLayer) {
+            return null
+        }
+        const frames = root.controller.overlayFramesForLayer(root.effectiveLayerId)
+        if (!frames || frames.length === 0) {
+            return null
+        }
+        const idx = root.isForecastOverlayLayer ? 0 : (frames.length - 1)
+        return frames[idx]
+    }
+
     readonly property string basemapTpl: controller ? controller.basemapUrlTemplate(isDarkUi) : ""
     readonly property string basemapOverlayTpl: controller ? controller.basemapOverlayUrlTemplate(isDarkUi) : ""
-    readonly property string radarTpl: controller && controller.radarModel ? controller.radarModel.currentTileUrlTemplate : ""
-    readonly property int radarMaxZoom: controller && controller.radarModel ? controller.radarModel.currentMaxNativeZoom : 7
-    readonly property double radarOpacity: controller && controller.radarModel ? controller.radarModel.opacity : 0.72
+    readonly property string radarTpl: {
+        if (root.effectiveLayerId === "radar") {
+            return controller && controller.radarModel ? controller.radarModel.currentTileUrlTemplate : ""
+        }
+        if (root.activeOverlayFrame && root.activeOverlayFrame.tileUrlTemplate) {
+            return root.activeOverlayFrame.tileUrlTemplate
+        }
+        return ""
+    }
+    readonly property var extraOverlayTpls: {
+        if (root.effectiveLayerId !== "radar" && root.activeOverlayFrame && root.activeOverlayFrame.extraTileUrlTemplates) {
+            return root.activeOverlayFrame.extraTileUrlTemplates
+        }
+        return []
+    }
+    readonly property int radarMaxZoom: {
+        if (root.effectiveLayerId === "radar") {
+            return controller && controller.radarModel ? controller.radarModel.currentMaxNativeZoom : 7
+        }
+        if (root.activeOverlayFrame && root.activeOverlayFrame.maxNativeZoom) {
+            return root.activeOverlayFrame.maxNativeZoom
+        }
+        return 11
+    }
+    readonly property double radarOpacity: {
+        if (root.effectiveLayerId === "radar") {
+            return controller && controller.radarModel ? controller.radarModel.opacity : 0.72
+        }
+        return controller && controller.settings ? controller.settings.lastMapOpacity : 0.76
+    }
 
     readonly property var tiles: visible && width > 0 && height > 0
         ? MapProjection.visibleTiles(centerLat, centerLon, zoomLevel, width, height)
@@ -70,6 +137,13 @@ Item {
         target: root.controller
         function onActiveLocationChanged() {
             root.recenterOnActiveCity()
+            root.overlayRefreshTick++
+        }
+        function onRadarSelectionChanged() {
+            root.overlayRefreshTick++
+        }
+        function onPeriodicRefreshTriggered() {
+            root.overlayRefreshTick++
         }
     }
 
@@ -178,6 +252,35 @@ Item {
         }
     }
 
+    // Optional stacked overlay tiles (e.g., Pressure isobar contours & H/L centers)
+    Repeater {
+        model: root.extraOverlayTpls
+        delegate: Item {
+            id: extraLayerItem
+            required property string modelData
+            anchors.fill: parent
+            opacity: Math.min(1.0, root.radarOpacity + 0.25)
+
+            Repeater {
+                model: root.tiles
+                delegate: Image {
+                    required property var modelData
+                    x: Math.floor(modelData.screenX)
+                    y: Math.floor(modelData.screenY)
+                    width: Math.ceil(modelData.tileSize) + 1
+                    height: Math.ceil(modelData.tileSize) + 1
+                    asynchronous: true
+                    cache: true
+                    smooth: true
+                    fillMode: Image.Stretch
+                    source: root.controller && extraLayerItem.modelData !== ""
+                        ? root.controller.tileImageUrl(extraLayerItem.modelData, modelData.z, modelData.x, modelData.y, root.radarMaxZoom)
+                        : ""
+                }
+            }
+        }
+    }
+
     // Active city marker pin
     Item {
         visible: root.showCityMarker && root.markerScreenPos.x > -20 && root.markerScreenPos.x < root.width + 20
@@ -250,6 +353,7 @@ Item {
 
     // Floating zoom & recenter controls (top-right)
     ColumnLayout {
+        visible: root.showZoomControls
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: root.topInset + (root.compactControls ? Kirigami.Units.smallSpacing : Kirigami.Units.largeSpacing)
@@ -297,7 +401,7 @@ Item {
         }
     }
 
-    // Radar intensity legend + attribution pill (top-left)
+    // Dynamic layer intensity legend + attribution pill (top-left)
     Rectangle {
         anchors.top: parent.top
         anchors.left: parent.left
@@ -307,7 +411,9 @@ Item {
         radius: 6
         color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.85)
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.14)
-        implicitWidth: Math.min(Math.max(120, root.width - (root.compactControls ? 54 : 76)), legendCol.implicitWidth + 14)
+        implicitWidth: Math.min(
+            Math.max(120, root.width - (root.showZoomControls ? (root.compactControls ? 54 : 76) : (Kirigami.Units.smallSpacing * 2))),
+            legendCol.implicitWidth + 14)
         implicitHeight: legendCol.implicitHeight + 10
         clip: true
 
@@ -319,22 +425,53 @@ Item {
             anchors.rightMargin: 7
             spacing: 3
 
+            readonly property string layer: root.effectiveLayerId
             readonly property string radarSource: root.controller && root.controller.radarModel
                 ? root.controller.radarModel.activeSource : "rainviewer"
             readonly property bool imperial: root.controller && root.controller.settings
                 ? root.controller.settings.isImperial : false
+            readonly property bool inEumetsatDisk: root.controller && root.controller.activeLocation
+                ? (root.controller.activeLocation.latitude >= -55.0 && root.controller.activeLocation.latitude <= 72.0
+                   && root.controller.activeLocation.longitude >= -55.0 && root.controller.activeLocation.longitude <= 55.0)
+                : false
+            readonly property int barWidth: root.compactControls ? 82 : 120
 
             RowLayout {
                 spacing: 6
+
                 QQC2.Label {
-                    text: legendCol.radarSource === "eumetsat_rain" ? "0" : "Light"
+                    visible: legendCol.layer !== "storms"
+                             && legendCol.layer !== "us_alerts"
+                             && !(legendCol.layer === "dust" && legendCol.inEumetsatDisk)
+                    text: {
+                        switch (legendCol.layer) {
+                        case "satellite": return "Warm"
+                        case "clouds": return "0%"
+                        case "humidity": return "0%"
+                        case "temp": return legendCol.imperial ? "-40°F" : "-40°"
+                        case "pressure": return "940"
+                        case "precip": return "0"
+                        case "snow": return "0.1"
+                        case "uv": return "0"
+                        case "aqi": return "Good"
+                        case "wind": return "Calm"
+                        case "gusts": return legendCol.imperial ? "17" : "28"
+                        case "lightning":
+                        case "fires":
+                        case "pollen":
+                        case "dust": return "Low"
+                        default:
+                            return legendCol.radarSource === "eumetsat_rain" ? "0" : "Light"
+                        }
+                    }
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     opacity: 0.8
                 }
+
                 // EUMETSAT MTG H40B (Europe/Africa)
                 Rectangle {
-                    visible: legendCol.radarSource === "eumetsat_rain"
-                    Layout.preferredWidth: root.compactControls ? 82 : 120
+                    visible: legendCol.layer === "radar" && legendCol.radarSource === "eumetsat_rain"
+                    Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
                     gradient: Gradient {
@@ -352,8 +489,8 @@ Item {
                 }
                 // DWD Niederschlagsradar
                 Rectangle {
-                    visible: legendCol.radarSource === "dwd_eu"
-                    Layout.preferredWidth: root.compactControls ? 82 : 120
+                    visible: legendCol.layer === "radar" && legendCol.radarSource === "dwd_eu"
+                    Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
                     gradient: Gradient {
@@ -369,8 +506,8 @@ Item {
                 }
                 // MSC GeoMet Canada
                 Rectangle {
-                    visible: legendCol.radarSource === "geomet_ca"
-                    Layout.preferredWidth: root.compactControls ? 82 : 120
+                    visible: legendCol.layer === "radar" && legendCol.radarSource === "geomet_ca"
+                    Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
                     gradient: Gradient {
@@ -386,8 +523,8 @@ Item {
                 }
                 // IEM / NOAA NEXRAD
                 Rectangle {
-                    visible: legendCol.radarSource === "nexrad"
-                    Layout.preferredWidth: root.compactControls ? 82 : 120
+                    visible: legendCol.layer === "radar" && legendCol.radarSource === "nexrad"
+                    Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
                     gradient: Gradient {
@@ -402,11 +539,12 @@ Item {
                 }
                 // RainViewer Universal Blue / fallback
                 Rectangle {
-                    visible: legendCol.radarSource !== "eumetsat_rain"
+                    visible: legendCol.layer === "radar"
+                             && legendCol.radarSource !== "eumetsat_rain"
                              && legendCol.radarSource !== "dwd_eu"
                              && legendCol.radarSource !== "geomet_ca"
                              && legendCol.radarSource !== "nexrad"
-                    Layout.preferredWidth: root.compactControls ? 82 : 120
+                    Layout.preferredWidth: legendCol.barWidth
                     Layout.preferredHeight: 6
                     radius: 3
                     gradient: Gradient {
@@ -420,10 +558,280 @@ Item {
                         GradientStop { position: 1.00; color: "#cc00aa" }
                     }
                 }
+                // IR Satellite
+                Rectangle {
+                    visible: legendCol.layer === "satellite"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#1e293b" }
+                        GradientStop { position: 0.5; color: "#94a3b8" }
+                        GradientStop { position: 1.0; color: "#ffffff" }
+                    }
+                }
+                // GDPS Total Cloud Cover
+                Rectangle {
+                    visible: legendCol.layer === "clouds"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#202020" }
+                        GradientStop { position: 0.50; color: "#868686" }
+                        GradientStop { position: 1.00; color: "#f5f5f5" }
+                    }
+                }
+                // GDPS Temperature
+                Rectangle {
+                    visible: legendCol.layer === "temp"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#00008a" }
+                        GradientStop { position: 0.25; color: "#0081fd" }
+                        GradientStop { position: 0.50; color: "#bafd43" }
+                        GradientStop { position: 0.75; color: "#f92500" }
+                        GradientStop { position: 1.00; color: "#6d0000" }
+                    }
+                }
+                // GDPS Pressure & Isobars
+                Rectangle {
+                    visible: legendCol.layer === "pressure"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#000086" }
+                        GradientStop { position: 0.25; color: "#0043ef" }
+                        GradientStop { position: 0.50; color: "#7ffd7f" }
+                        GradientStop { position: 0.75; color: "#f14800" }
+                        GradientStop { position: 1.00; color: "#950000" }
+                    }
+                }
+                // GDPS Precipitation Forecast
+                Rectangle {
+                    visible: legendCol.layer === "precip"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#00007f" }
+                        GradientStop { position: 0.28; color: "#007efd" }
+                        GradientStop { position: 0.56; color: "#98fd65" }
+                        GradientStop { position: 0.82; color: "#fd6500" }
+                        GradientStop { position: 1.00; color: "#7f0000" }
+                    }
+                }
+                // GDPS Snowfall
+                Rectangle {
+                    visible: legendCol.layer === "snow"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#00009e" }
+                        GradientStop { position: 0.25; color: "#0082fd" }
+                        GradientStop { position: 0.50; color: "#a3fd5a" }
+                        GradientStop { position: 0.75; color: "#fd4f00" }
+                        GradientStop { position: 1.00; color: "#9e0000" }
+                    }
+                }
+                // GDPS Relative Humidity
+                Rectangle {
+                    visible: legendCol.layer === "humidity"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#8c510a" }
+                        GradientStop { position: 0.35; color: "#f6e8c3" }
+                        GradientStop { position: 0.65; color: "#80cdc1" }
+                        GradientStop { position: 1.00; color: "#003c30" }
+                    }
+                }
+                // GDPS Wind Gusts
+                Rectangle {
+                    visible: legendCol.layer === "gusts"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#cbe4fe" }
+                        GradientStop { position: 0.34; color: "#fefdcb" }
+                        GradientStop { position: 0.66; color: "#fe9833" }
+                        GradientStop { position: 0.85; color: "#ff0000" }
+                        GradientStop { position: 1.00; color: "#b300b3" }
+                    }
+                }
+                // Wind Streamlines
+                Rectangle {
+                    visible: legendCol.layer === "wind"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#7dd3fc" }
+                        GradientStop { position: 0.25; color: "#4ade80" }
+                        GradientStop { position: 0.50; color: "#facc15" }
+                        GradientStop { position: 0.75; color: "#fb923c" }
+                        GradientStop { position: 1.0; color: "#f472b6" }
+                    }
+                }
+                // UV Index
+                Rectangle {
+                    visible: legendCol.layer === "uv"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#22c55e" }
+                        GradientStop { position: 0.35; color: "#facc15" }
+                        GradientStop { position: 0.65; color: "#f97316" }
+                        GradientStop { position: 0.85; color: "#ef4444" }
+                        GradientStop { position: 1.0; color: "#a855f7" }
+                    }
+                }
+                // Lightning & Wildfires
+                Rectangle {
+                    visible: legendCol.layer === "lightning" || legendCol.layer === "fires"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#ffffc9" }
+                        GradientStop { position: 0.50; color: "#fd8e3c" }
+                        GradientStop { position: 1.00; color: "#8b0026" }
+                    }
+                }
+                // Air Quality (US EPA AQI)
+                Rectangle {
+                    visible: legendCol.layer === "aqi"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#009966" }
+                        GradientStop { position: 0.25; color: "#ffde33" }
+                        GradientStop { position: 0.50; color: "#ff9933" }
+                        GradientStop { position: 0.75; color: "#cc0033" }
+                        GradientStop { position: 1.00; color: "#660099" }
+                    }
+                }
+                // Dust Plumes (MTG RGB chips in Europe/Africa, MODIS AOD elsewhere)
+                RowLayout {
+                    visible: legendCol.layer === "dust" && legendCol.inEumetsatDisk
+                    spacing: 3
+                    Rectangle { Layout.preferredWidth: 16; Layout.preferredHeight: 6; radius: 2; color: "#e8389b" }
+                    Rectangle { Layout.preferredWidth: 16; Layout.preferredHeight: 6; radius: 2; color: "#d68a5c" }
+                    Rectangle { Layout.preferredWidth: 16; Layout.preferredHeight: 6; radius: 2; color: "#3b82f6" }
+                    Rectangle { Layout.preferredWidth: 16; Layout.preferredHeight: 6; radius: 2; color: "#8b0000" }
+                    QQC2.Label {
+                        text: "Dust RGB"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.8
+                    }
+                }
+                Rectangle {
+                    visible: legendCol.layer === "dust" && !legendCol.inEumetsatDisk
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#f5e1a4" }
+                        GradientStop { position: 0.50; color: "#e87d2e" }
+                        GradientStop { position: 1.00; color: "#7f1d1d" }
+                    }
+                }
+                // Pollen
+                Rectangle {
+                    visible: legendCol.layer === "pollen"
+                    Layout.preferredWidth: legendCol.barWidth
+                    Layout.preferredHeight: 6
+                    radius: 3
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.00; color: "#86efac" }
+                        GradientStop { position: 0.50; color: "#facc15" }
+                        GradientStop { position: 1.00; color: "#ef4444" }
+                    }
+                }
+                // Storm Cells (RDT)
+                RowLayout {
+                    visible: legendCol.layer === "storms"
+                    spacing: 5
+                    Rectangle {
+                        Layout.preferredWidth: 18
+                        Layout.preferredHeight: 8
+                        radius: 2
+                        color: "transparent"
+                        border.color: "#ff0000"
+                        border.width: 2
+                    }
+                    QQC2.Label {
+                        text: "Storm Cells"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.85
+                    }
+                }
+                // NOAA NWS Alerts
+                RowLayout {
+                    visible: legendCol.layer === "us_alerts"
+                    spacing: 3
+                    Rectangle { Layout.preferredWidth: 14; Layout.preferredHeight: 6; radius: 2; color: "#38bdf8" }
+                    Rectangle { Layout.preferredWidth: 14; Layout.preferredHeight: 6; radius: 2; color: "#facc15" }
+                    Rectangle { Layout.preferredWidth: 14; Layout.preferredHeight: 6; radius: 2; color: "#ef4444" }
+                    Rectangle { Layout.preferredWidth: 14; Layout.preferredHeight: 6; radius: 2; color: "#d946ef" }
+                    QQC2.Label {
+                        text: "NWS Alerts"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        opacity: 0.85
+                    }
+                }
+
                 QQC2.Label {
-                    text: legendCol.radarSource === "eumetsat_rain"
-                        ? (legendCol.imperial ? "2.0+ in/h" : "50+ mm/h")
-                        : "Heavy"
+                    visible: legendCol.layer !== "storms"
+                             && legendCol.layer !== "us_alerts"
+                             && !(legendCol.layer === "dust" && legendCol.inEumetsatDisk)
+                    text: {
+                        switch (legendCol.layer) {
+                        case "satellite": return "Cold"
+                        case "clouds":
+                        case "humidity": return "100%"
+                        case "temp": return legendCol.imperial ? "104°F" : "+40°"
+                        case "pressure": return "1080"
+                        case "precip": return legendCol.imperial ? "2 in/h" : "50+"
+                        case "snow": return legendCol.imperial ? "39 in" : "100+"
+                        case "uv": return "11+"
+                        case "aqi": return "Haz"
+                        case "wind": return "Storm"
+                        case "gusts": return legendCol.imperial ? "73+ mph" : "117+"
+                        case "lightning":
+                        case "fires":
+                        case "pollen":
+                        case "dust": return "High"
+                        default:
+                            return legendCol.radarSource === "eumetsat_rain"
+                                ? (legendCol.imperial ? "2.0+ in/h" : "50+ mm/h")
+                                : "Heavy"
+                        }
+                    }
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     opacity: 0.8
                 }
@@ -431,8 +839,16 @@ Item {
 
             QQC2.Label {
                 Layout.fillWidth: true
-                text: (root.controller && root.controller.radarModel ? root.controller.radarModel.attribution : "")
-                      + " • " + (root.controller ? root.controller.basemapAttribution(root.isDarkUi) : "")
+                text: {
+                    if (!root.controller) return ""
+                    const base = root.controller.basemapAttribution(root.isDarkUi)
+                    if (legendCol.layer === "radar") {
+                        const r = root.controller.radarModel ? root.controller.radarModel.attribution : ""
+                        return r ? (r + " • " + base) : base
+                    }
+                    const ov = root.controller.overlayAttributionForLayer(legendCol.layer)
+                    return ov ? (ov + " • " + base) : base
+                }
                 font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
                 opacity: 0.65
                 elide: Text.ElideRight
@@ -442,7 +858,7 @@ Item {
 
     // Rate-limit (HTTP 429) warning banner
     Kirigami.InlineMessage {
-        visible: root.controller && root.controller.radarModel && root.controller.radarModel.rateLimited
+        visible: root.effectiveLayerId === "radar" && Boolean(root.controller && root.controller.radarModel && root.controller.radarModel.rateLimited)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.margins: root.compactControls ? Kirigami.Units.smallSpacing : Kirigami.Units.largeSpacing
@@ -462,8 +878,8 @@ Item {
 
     // Error banner if radar provider fails or needs key
     Rectangle {
-        visible: root.controller && root.controller.radarModel && root.controller.radarModel.errorString !== ""
-                 && !root.controller.radarModel.rateLimited
+        visible: root.effectiveLayerId === "radar" && Boolean(root.controller && root.controller.radarModel && root.controller.radarModel.errorString !== ""
+                 && !root.controller.radarModel.rateLimited)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.margins: Kirigami.Units.largeSpacing

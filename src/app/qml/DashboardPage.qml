@@ -285,7 +285,7 @@ Kirigami.ScrollablePage {
                     }
                 }
 
-                // Embedded mini radar preview button on wide windows
+                // Embedded mini map preview button on wide windows (tracks user's last selected map layer)
                 Rectangle {
                     visible: root.width > 780 && root.visible
                     Layout.preferredWidth: 210
@@ -295,10 +295,14 @@ Kirigami.ScrollablePage {
                     border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
 
                     NativeRadarMap {
+                        id: miniMapPreview
                         anchors.fill: parent
                         controller: root.controller
+                        layerId: root.controller && root.controller.settings
+                            ? root.controller.settings.lastMapLayer : "radar"
                         zoomLevel: 5.5
                         compactControls: true
+                        showZoomControls: false
                         enabled: false
                     }
 
@@ -311,7 +315,28 @@ Kirigami.ScrollablePage {
 
                         QQC2.Label {
                             anchors.centerIn: parent
-                            text: "Open Live Moving Radar →"
+                            text: {
+                                switch (miniMapPreview.effectiveLayerId) {
+                                case "satellite": return "Open IR Satellite →"
+                                case "clouds": return "Open Cloud Cover →"
+                                case "precip": return "Open Rain Forecast →"
+                                case "snow": return "Open Snowfall Map →"
+                                case "temp": return "Open Temperature Map →"
+                                case "pressure": return "Open Pressure & Isobars →"
+                                case "humidity": return "Open Humidity Map →"
+                                case "wind": return "Open Wind Map →"
+                                case "gusts": return "Open Wind Gusts →"
+                                case "uv": return "Open UV Index Map →"
+                                case "aqi": return "Open Air Quality Map →"
+                                case "dust": return "Open Dust Plumes →"
+                                case "pollen": return "Open Pollen Map →"
+                                case "lightning": return "Open Live Lightning →"
+                                case "storms": return "Open Storm Cells →"
+                                case "fires": return "Open Active Wildfires →"
+                                case "us_alerts": return "Open NWS Alerts →"
+                                default: return "Open Live Moving Radar →"
+                                }
+                            }
                             color: "#ffffff"
                             font.pointSize: Kirigami.Theme.smallFont.pointSize
                             font.bold: true
