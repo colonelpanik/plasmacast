@@ -39,6 +39,7 @@ public:
 
     void setItems(const QVector<HourlyForecast> &items);
     void setImperial(bool imperial);
+    void setUse12HourClock(bool use12h);
     const QVector<HourlyForecast> &items() const { return m_items; }
 
 Q_SIGNALS:
@@ -47,6 +48,7 @@ Q_SIGNALS:
 private:
     QVector<HourlyForecast> m_items;
     bool m_imperial = false;
+    bool m_use12HourClock = false;
 };
 
 class DailyForecastModel : public QAbstractListModel {
@@ -84,6 +86,7 @@ public:
 
     void setItems(const QVector<DailyForecast> &items);
     void setImperial(bool imperial);
+    void setUse12HourClock(bool use12h);
 
     double periodMinTemp() const { return m_periodMinTemp; }
     double periodMaxTemp() const { return m_periodMaxTemp; }
@@ -97,6 +100,7 @@ private:
 
     QVector<DailyForecast> m_items;
     bool m_imperial = false;
+    bool m_use12HourClock = false;
     double m_periodMinTemp = 0.0;
     double m_periodMaxTemp = 30.0;
 };
@@ -136,6 +140,7 @@ public:
 
     void setLocations(const QVector<LocationInfo> &locations, int activeIndex);
     void setImperial(bool imperial);
+    void setUse12HourClock(bool use12h);
     void setSummary(const QString &locationId, const CityWeatherSummary &summary);
     void setSummaries(const QHash<QString, CityWeatherSummary> &summaries);
     void refreshLocalTimes();
@@ -152,6 +157,7 @@ private:
     QHash<QString, CityWeatherSummary> m_summaries;
     int m_activeIndex = -1;
     bool m_imperial = false;
+    bool m_use12HourClock = false;
 };
 
 } // namespace PlasmaCast

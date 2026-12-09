@@ -105,10 +105,13 @@ struct CityWeatherSummary {
 struct HourlyForecast {
     QDateTime timestamp;
     double temperatureC = 0.0;
+    double feelsLikeC = 0.0;
     int precipitationProb = 0;
     double precipitationMm = 0.0;
     double windSpeedKmh = 0.0;
+    double windGustsKmh = 0.0;
     int windDirectionDeg = 0;
+    double pressureHpa = 1013.25;
     int cloudCover = 0;
     int wmoCode = 0;
     QString iconName = QStringLiteral("weather-clear");
@@ -157,6 +160,9 @@ public:
     static QString moonPhaseGlyph(const QDateTime &utc);
     static int moonIlluminationPercent(const QDateTime &utc);
     static QString aqiCategory(int usAqi);
+    static QString dewPointComfort(double dewPointC);
+    static QString precipType(int wmoCode, double tempC);
+    static QString formatClock(const QDateTime &dt, bool use12h, bool includeMinutes = true);
 };
 
 } // namespace PlasmaCast

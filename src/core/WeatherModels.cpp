@@ -33,7 +33,7 @@ QVariant HourlyForecastModel::data(const QModelIndex &index, int role) const
         return h.timestamp;
     case HourLabelRole:
         return (index.row() == 0) ? QStringLiteral("Now")
-                                  : h.timestamp.toString(QStringLiteral("HH:00"));
+                                  : WeatherUtils::formatClock(h.timestamp, m_use12HourClock, false);
     case TemperatureCRole:
         return h.temperatureC;
     case TemperatureDisplayRole:
@@ -94,6 +94,18 @@ void HourlyForecastModel::setImperial(bool imperial)
     Q_EMIT dataUpdated();
 }
 
+void HourlyForecastModel::setUse12HourClock(bool use12h)
+{
+    if (m_use12HourClock == use12h) {
+        return;
+    }
+    m_use12HourClock = use12h;
+    if (!m_items.isEmpty()) {
+        Q_EMIT dataChanged(index(0), index(rowCount() - 1), {HourLabelRole});
+    }
+    Q_EMIT dataUpdated();
+}
+
 // --- DailyForecastModel ---
 
 DailyForecastModel::DailyForecastModel(QObject *parent)
@@ -146,11 +158,9 @@ QVariant DailyForecastModel::data(const QModelIndex &index, int role) const
     case UvIndexMaxRole:
         return d.uvIndexMax;
     case SunriseRole:
-        return d.sunrise.isValid() ? d.sunrise.toString(QStringLiteral("HH:mm"))
-                                   : QStringLiteral("--:--");
+        return WeatherUtils::formatClock(d.sunrise, m_use12HourClock, true);
     case SunsetRole:
-        return d.sunset.isValid() ? d.sunset.toString(QStringLiteral("HH:mm"))
-                                  : QStringLiteral("--:--");
+        return WeatherUtils::formatClock(d.sunset, m_use12HourClock, true);
     case IconNameRole:
         return d.iconName;
     case ConditionTextRole:
@@ -199,6 +209,18 @@ void DailyForecastModel::setImperial(bool imperial)
     recomputeBounds();
     if (!m_items.isEmpty()) {
         Q_EMIT dataChanged(index(0), index(rowCount() - 1), {TempMaxDisplayRole, TempMinDisplayRole});
+    }
+    Q_EMIT dataUpdated();
+}
+
+void DailyForecastModel::setUse12HourClock(bool use12h)
+{
+    if (m_use12HourClock == use12h) {
+        return;
+    }
+    m_use12HourClock = use12h;
+    if (!m_items.isEmpty()) {
+        Q_EMIT dataChanged(index(0), index(rowCount() - 1), {SunriseRole, SunsetRole});
     }
     Q_EMIT dataUpdated();
 }
@@ -323,12 +345,12 @@ QString SavedLocationsModel::computeLocalTime(const LocationInfo &loc, const Cit
     if (!tzId.isEmpty() && tzId != QStringLiteral("auto")) {
         const QTimeZone tz(tzId.toUtf8());
         if (tz.isValid()) {
-            return nowUtc.toTimeZone(tz).toString(QStringLiteral("HH:mm"));
+            return WeatherUtils::formatClock(nowUtc.toTimeZone(tz), m_use12HourClock, true);
         }
     }
     // Graceful solar-longitude fallback if timezone wasn't resolved yet
     const int approxOffsetSecs = qRound(loc.longitude / 15.0) * 3600;
-    return nowUtc.toOffsetFromUtc(approxOffsetSecs).toString(QStringLiteral("HH:mm"));
+    return WeatherUtils::formatClock(nowUtc.toOffsetFromUtc(approxOffsetSecs), m_use12HourClock, true);
 }
 
 void SavedLocationsModel::setLocations(const QVector<LocationInfo> &locations, int activeIndex)
@@ -349,6 +371,16 @@ void SavedLocationsModel::setImperial(bool imperial)
     if (!m_locations.isEmpty()) {
         Q_EMIT dataChanged(index(0), index(rowCount() - 1), {TempTextRole, TempShortRole});
     }
+    Q_EMIT dataUpdated();
+}
+
+void SavedLocationsModel::setUse12HourClock(bool use12h)
+{
+    if (m_use12HourClock == use12h) {
+        return;
+    }
+    m_use12HourClock = use12h;
+    refreshLocalTimes();
     Q_EMIT dataUpdated();
 }
 

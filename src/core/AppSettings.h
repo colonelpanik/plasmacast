@@ -24,6 +24,7 @@ class AppSettings : public QObject {
     Q_PROPERTY(QString owmMapLayer READ owmMapLayer WRITE setOwmMapLayer NOTIFY settingsChanged)
     Q_PROPERTY(QString mapTheme READ mapTheme WRITE setMapTheme NOTIFY settingsChanged)
     Q_PROPERTY(bool notificationsEnabled READ notificationsEnabled WRITE setNotificationsEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool use12HourClock READ use12HourClock WRITE setUse12HourClock NOTIFY settingsChanged)
     Q_PROPERTY(double lastMapZoom READ lastMapZoom WRITE setLastMapZoom NOTIFY mapStateChanged)
     Q_PROPERTY(double lastMapOpacity READ lastMapOpacity WRITE setLastMapOpacity NOTIFY mapStateChanged)
     Q_PROPERTY(QString lastMapLayer READ lastMapLayer WRITE setLastMapLayer NOTIFY mapStateChanged)
@@ -54,6 +55,9 @@ public:
 
     bool notificationsEnabled() const { return m_notificationsEnabled; }
     void setNotificationsEnabled(bool enabled);
+
+    bool use12HourClock() const { return m_use12HourClock; }
+    void setUse12HourClock(bool use12h);
 
     double lastMapZoom() const { return m_lastMapZoom; }
     void setLastMapZoom(double zoom);
@@ -95,6 +99,7 @@ private:
     QString m_owmMapLayer = QStringLiteral("precipitation_new");
     QString m_mapTheme = QStringLiteral("auto");
     bool m_notificationsEnabled = true;
+    bool m_use12HourClock = false;
     double m_lastMapZoom = 6.0;
     double m_lastMapOpacity = 0.76;
     QString m_lastMapLayer = QStringLiteral("radar");

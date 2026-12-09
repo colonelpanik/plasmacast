@@ -262,6 +262,65 @@ private Q_SLOTS:
         QCOMPARE(singleRes.size(), 1);
         QCOMPARE(singleRes.value(QStringLiteral("hel")).temperatureC, -2.0);
     }
+
+    void testDewPointPrecipTypeAndClockFormat()
+    {
+        QCOMPARE(WeatherUtils::dewPointComfort(5.0), QStringLiteral("Dry"));
+        QCOMPARE(WeatherUtils::dewPointComfort(13.0), QStringLiteral("Comfortable"));
+        QCOMPARE(WeatherUtils::dewPointComfort(21.0), QStringLiteral("Muggy"));
+        QCOMPARE(WeatherUtils::dewPointComfort(26.0), QStringLiteral("Oppressive"));
+
+        QCOMPARE(WeatherUtils::precipType(73, -2.0), QStringLiteral("snow"));
+        QCOMPARE(WeatherUtils::precipType(66, -0.5), QStringLiteral("sleet"));
+        QCOMPARE(WeatherUtils::precipType(95, 18.0), QStringLiteral("storm"));
+        QCOMPARE(WeatherUtils::precipType(61, 10.0), QStringLiteral("rain"));
+
+        const QDateTime dt(QDate(2026, 12, 9), QTime(15, 5));
+        QCOMPARE(WeatherUtils::formatClock(dt, false, true), QStringLiteral("15:05"));
+        QCOMPARE(WeatherUtils::formatClock(dt, true, true), QStringLiteral("3:05 PM"));
+        QCOMPARE(WeatherUtils::formatClock(dt, false, false), QStringLiteral("15:00"));
+        QCOMPARE(WeatherUtils::formatClock(dt, true, false), QStringLiteral("3 PM"));
+    }
+
+    void testEcccAlertsAndMultiModelParsing()
+    {
+        const QByteArray ecccSample = R"JSON({
+            "type": "FeatureCollection",
+            "features": [{
+                "id": "ca-alert-1",
+                "properties": {
+                    "alert_type": "warning",
+                    "alert_name_en": "winter storm warning",
+                    "area_name_en": "City of Toronto",
+                    "expiration_datetime": "2026-12-10T06:00:00Z",
+                    "alert_text_en": "Heavy snow expected."
+                }
+            }]
+        })JSON";
+        const QVariantList alerts = WeatherController::parseEcccAlertsJson(
+            ecccSample, QStringLiteral("Toronto"), false);
+        QCOMPARE(alerts.size(), 1);
+        const QVariantMap a0 = alerts.first().toMap();
+        QCOMPARE(a0.value(QStringLiteral("event")).toString(), QStringLiteral("Winter storm warning"));
+        QCOMPARE(a0.value(QStringLiteral("severity")).toString(), QStringLiteral("Severe"));
+        QCOMPARE(a0.value(QStringLiteral("source")).toString(), QStringLiteral("Environment Canada"));
+
+        const QByteArray modelSample = R"JSON({
+            "hourly": {
+                "time": ["2099-12-09T12:00", "2099-12-09T13:00", "2099-12-09T14:00"],
+                "temperature_2m_ecmwf_ifs025": [5.0, 6.0, 7.0],
+                "precipitation_ecmwf_ifs025": [0.0, 0.5, 1.2],
+                "temperature_2m_gfs_seamless": [4.5, 5.5, 6.5],
+                "precipitation_gfs_seamless": [0.1, 0.4, 0.9]
+            }
+        })JSON";
+        const QVariantMap mc = WeatherController::parseModelComparisonJson(modelSample, false, false);
+        QVERIFY(mc.value(QStringLiteral("valid")).toBool());
+        const QVariantList models = mc.value(QStringLiteral("models")).toList();
+        QCOMPARE(models.size(), 2);
+        QCOMPARE(models.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("ECMWF"));
+        QCOMPARE(models.at(1).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("GFS"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestProviders)

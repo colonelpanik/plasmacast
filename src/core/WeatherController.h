@@ -46,6 +46,14 @@ class WeatherController : public QObject {
     Q_PROPERTY(QVariantList hourlyChartTemps READ hourlyChartTemps NOTIFY weatherChanged)
     Q_PROPERTY(QVariantList hourlyChartPrecipProb READ hourlyChartPrecipProb NOTIFY weatherChanged)
     Q_PROPERTY(QVariantList hourlyChartLabels READ hourlyChartLabels NOTIFY weatherChanged)
+    Q_PROPERTY(QVariantList hourlyChartSeries READ hourlyChartSeries NOTIFY weatherChanged)
+    Q_PROPERTY(QString pressureTrendLabel READ pressureTrendLabel NOTIFY weatherChanged)
+    Q_PROPERTY(QString dewPointComfortLabel READ dewPointComfortLabel NOTIFY weatherChanged)
+    Q_PROPERTY(QVariantList minutely15Precip READ minutely15Precip NOTIFY minutely15Changed)
+    Q_PROPERTY(bool hasMinutely15Precip READ hasMinutely15Precip NOTIFY minutely15Changed)
+    Q_PROPERTY(QVariantMap airQualityDetails READ airQualityDetails NOTIFY aqiChanged)
+    Q_PROPERTY(QVariantMap modelComparisonData READ modelComparisonData NOTIFY modelComparisonChanged)
+    Q_PROPERTY(bool modelComparisonLoading READ modelComparisonLoading NOTIFY modelComparisonChanged)
     Q_PROPERTY(bool gridLoading READ gridLoading NOTIFY gridLoadingChanged)
     Q_PROPERTY(QString owmKeyTestMessage READ owmKeyTestMessage NOTIFY owmKeyTestChanged)
     Q_PROPERTY(bool owmKeyTestOk READ owmKeyTestOk NOTIFY owmKeyTestChanged)
@@ -93,6 +101,14 @@ public:
     QVariantList hourlyChartTemps() const;
     QVariantList hourlyChartPrecipProb() const;
     QVariantList hourlyChartLabels() const;
+    QVariantList hourlyChartSeries() const;
+    QString pressureTrendLabel() const;
+    QString dewPointComfortLabel() const;
+    QVariantList minutely15Precip() const { return m_minutely15Precip; }
+    bool hasMinutely15Precip() const { return m_hasMinutely15Precip; }
+    QVariantMap airQualityDetails() const { return m_airQualityDetails; }
+    QVariantMap modelComparisonData() const { return m_modelComparisonData; }
+    bool modelComparisonLoading() const { return m_modelComparisonLoading; }
     bool gridLoading() const { return m_gridLoading; }
     QString owmKeyTestMessage() const { return m_owmKeyTestMessage; }
     bool owmKeyTestOk() const { return m_owmKeyTestOk; }
@@ -119,10 +135,15 @@ public:
 
     static QHash<QString, CityWeatherSummary> parseBatchedSummariesJson(
         const QByteArray &jsonData, const QVector<LocationInfo> &locations);
+    static QVariantList parseEcccAlertsJson(
+        const QByteArray &jsonData, const QString &fallbackArea, bool use12h);
+    static QVariantMap parseModelComparisonJson(
+        const QByteArray &jsonData, bool imperial, bool use12h);
 
     Q_INVOKABLE void refreshWeather();
     Q_INVOKABLE void refreshAll();
     Q_INVOKABLE void refreshSavedCitySummaries();
+    Q_INVOKABLE void fetchModelComparison();
     Q_INVOKABLE void addLocation(const PlasmaCast::LocationInfo &location, bool makeActive = true);
     Q_INVOKABLE void addSearchResult(int searchIndex);
     Q_INVOKABLE void removeLocation(int index);
@@ -172,12 +193,15 @@ Q_SIGNALS:
     void inspectedPointChanged();
     void detectingLocationChanged();
     void savedCityPinsChanged();
+    void minutely15Changed();
+    void modelComparisonChanged();
 
 private:
     void syncModelsFromSettings();
     void syncRadarSourceForActiveCity();
     void updateRefreshTimer();
     void fetchCurrentAqi(const LocationInfo &location);
+    void fetchMinutely15Nowcast(const LocationInfo &location);
     void fetchActiveAlerts(const LocationInfo &location);
     void sendDesktopNotification(const QString &title, const QString &body, bool urgent);
     static QString snapshotDirectoryPath();
@@ -213,6 +237,13 @@ private:
 
     int m_currentUsAqi = -1;
     double m_currentPm25 = 0.0;
+    QVariantMap m_airQualityDetails;
+    QVariantList m_minutely15Precip;
+    bool m_hasMinutely15Precip = false;
+    QString m_minutely15Summary;
+    QVariantMap m_modelComparisonData;
+    bool m_modelComparisonLoading = false;
+    QString m_modelComparisonLocId;
     QVariantList m_activeAlerts;
     QSet<QString> m_notifiedAlertIds;
     QVariantMap m_inspectedPoint;

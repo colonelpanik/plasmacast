@@ -38,6 +38,18 @@ Kirigami.ScrollablePage {
             onActivated: controller.settings.unitSystem = currentValue
         }
 
+        QQC2.ComboBox {
+            Kirigami.FormData.label: "Clock format:"
+            textRole: "label"
+            valueRole: "id"
+            model: [
+                { id: "24h", label: "24-hour (15:00)" },
+                { id: "12h", label: "12-hour (3:00 PM)" }
+            ]
+            currentIndex: controller.settings.use12HourClock ? 1 : 0
+            onActivated: controller.settings.use12HourClock = (currentValue === "12h")
+        }
+
         QQC2.SpinBox {
             Kirigami.FormData.label: "Auto-refresh interval (min):"
             from: 5

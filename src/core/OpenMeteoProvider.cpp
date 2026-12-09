@@ -38,10 +38,10 @@ void OpenMeteoProvider::fetchWeather(
                                   "precipitation,weather_code,cloud_cover,pressure_msl,"
                                   "wind_speed_10m,wind_direction_10m,wind_gusts_10m"));
     q.addQueryItem(QStringLiteral("hourly"),
-                   QStringLiteral("temperature_2m,relative_humidity_2m,dew_point_2m,"
+                   QStringLiteral("temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,"
                                   "precipitation_probability,precipitation,weather_code,"
-                                  "cloud_cover,visibility,wind_speed_10m,wind_direction_10m,"
-                                  "uv_index,is_day"));
+                                  "cloud_cover,visibility,wind_speed_10m,wind_gusts_10m,wind_direction_10m,"
+                                  "pressure_msl,uv_index,is_day"));
     q.addQueryItem(QStringLiteral("daily"),
                    QStringLiteral("weather_code,temperature_2m_max,temperature_2m_min,"
                                   "sunrise,sunset,uv_index_max,precipitation_sum,"
@@ -329,6 +329,7 @@ bool OpenMeteoProvider::parseForecastJson(const QByteArray &data,
     const QJsonObject hourly = root.value(QStringLiteral("hourly")).toObject();
     const QJsonArray hTimes = hourly.value(QStringLiteral("time")).toArray();
     const QJsonArray hTemps = hourly.value(QStringLiteral("temperature_2m")).toArray();
+    const QJsonArray hFeels = hourly.value(QStringLiteral("apparent_temperature")).toArray();
     const QJsonArray hDew = hourly.value(QStringLiteral("dew_point_2m")).toArray();
     const QJsonArray hProb = hourly.value(QStringLiteral("precipitation_probability")).toArray();
     const QJsonArray hPrecip = hourly.value(QStringLiteral("precipitation")).toArray();
@@ -336,7 +337,9 @@ bool OpenMeteoProvider::parseForecastJson(const QByteArray &data,
     const QJsonArray hCloud = hourly.value(QStringLiteral("cloud_cover")).toArray();
     const QJsonArray hVis = hourly.value(QStringLiteral("visibility")).toArray();
     const QJsonArray hWind = hourly.value(QStringLiteral("wind_speed_10m")).toArray();
+    const QJsonArray hGusts = hourly.value(QStringLiteral("wind_gusts_10m")).toArray();
     const QJsonArray hWindDir = hourly.value(QStringLiteral("wind_direction_10m")).toArray();
+    const QJsonArray hPress = hourly.value(QStringLiteral("pressure_msl")).toArray();
     const QJsonArray hUv = hourly.value(QStringLiteral("uv_index")).toArray();
     const QJsonArray hIsDay = hourly.value(QStringLiteral("is_day")).toArray();
 
@@ -372,10 +375,13 @@ bool OpenMeteoProvider::parseForecastJson(const QByteArray &data,
         HourlyForecast hf;
         hf.timestamp = QDateTime::fromString(hTimes.at(i).toString(), Qt::ISODate);
         hf.temperatureC = hTemps.at(i).toDouble();
+        hf.feelsLikeC = (i < hFeels.size()) ? hFeels.at(i).toDouble(hf.temperatureC) : hf.temperatureC;
         hf.precipitationProb = hProb.at(i).toInt();
         hf.precipitationMm = hPrecip.at(i).toDouble();
         hf.windSpeedKmh = hWind.at(i).toDouble();
+        hf.windGustsKmh = (i < hGusts.size()) ? hGusts.at(i).toDouble(hf.windSpeedKmh) : hf.windSpeedKmh;
         hf.windDirectionDeg = hWindDir.at(i).toInt();
+        hf.pressureHpa = (i < hPress.size()) ? hPress.at(i).toDouble(cw.pressureHpa) : cw.pressureHpa;
         hf.cloudCover = hCloud.at(i).toInt();
         hf.wmoCode = hWmo.at(i).toInt();
         hf.isDay = (i < hIsDay.size()) ? (hIsDay.at(i).toInt(1) != 0) : true;

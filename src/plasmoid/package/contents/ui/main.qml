@@ -15,6 +15,9 @@ PlasmoidItem {
     }
 
     Plasmoid.icon: weatherController.currentWeather.valid ? weatherController.currentWeather.iconName : "weather-few-clouds"
+    Plasmoid.backgroundHints: (Plasmoid.formFactor === PlasmaCore.Types.Planar && Plasmoid.configuration.desktopTransparentBackground)
+        ? PlasmaCore.Types.ShadowBackground
+        : PlasmaCore.Types.DefaultBackground
     toolTipMainText: {
         if (!weatherController.activeLocation || weatherController.activeLocation.name === "") {
             return "PlasmaCast"
@@ -61,6 +64,13 @@ PlasmoidItem {
 
         readonly property bool isVertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
         readonly property string mode: Plasmoid.configuration.compactDisplayMode || "icon_temp"
+        readonly property bool symbolic: Boolean(Plasmoid.configuration.useSymbolicIcon)
+        readonly property bool hasAlertBadge: Boolean(Plasmoid.configuration.showAlertDot) && weatherController.alertCount > 0
+        readonly property bool alertSevere: {
+            if (weatherController.activeAlerts.length === 0) return false
+            const sev = weatherController.activeAlerts[0].severity || ""
+            return sev === "Extreme" || sev === "Severe"
+        }
 
         Layout.minimumWidth: isVertical ? -1 : compactRow.implicitWidth + Kirigami.Units.smallSpacing * 2
         Layout.preferredWidth: Layout.minimumWidth
@@ -82,10 +92,28 @@ PlasmoidItem {
             anchors.centerIn: parent
             spacing: Kirigami.Units.smallSpacing
 
-            Kirigami.Icon {
-                source: weatherController.currentWeather.valid ? weatherController.currentWeather.iconName : "weather-few-clouds"
+            Item {
                 Layout.preferredWidth: Math.min(compactRoot.height * 0.8, Kirigami.Units.iconSizes.medium)
                 Layout.preferredHeight: Layout.preferredWidth
+
+                Kirigami.Icon {
+                    anchors.fill: parent
+                    source: weatherController.currentWeather.valid ? weatherController.currentWeather.iconName : "weather-few-clouds"
+                    isMask: compactRoot.symbolic
+                    color: Kirigami.Theme.textColor
+                }
+
+                Rectangle {
+                    visible: compactRoot.hasAlertBadge
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    width: 7
+                    height: 7
+                    radius: 3.5
+                    color: compactRoot.alertSevere ? "#ef4444" : "#f59e0b"
+                    border.color: Kirigami.Theme.backgroundColor
+                    border.width: 1
+                }
             }
 
             PlasmaComponents.Label {
@@ -94,6 +122,27 @@ PlasmoidItem {
                     ? weatherController.formatTemp(weatherController.currentWeather.temperatureC, false)
                     : "--°"
                 font.bold: true
+            }
+
+            Rectangle {
+                visible: Boolean(Plasmoid.configuration.showAqiInPanel) && weatherController.currentUsAqi >= 0
+                radius: 4
+                color: {
+                    const aqi = weatherController.currentUsAqi
+                    if (aqi <= 50) return Qt.alpha("#22c55e", 0.28)
+                    if (aqi <= 100) return Qt.alpha("#eab308", 0.28)
+                    if (aqi <= 150) return Qt.alpha("#f97316", 0.32)
+                    return Qt.alpha("#ef4444", 0.35)
+                }
+                implicitWidth: panelAqiLbl.implicitWidth + 8
+                implicitHeight: panelAqiLbl.implicitHeight + 2
+                PlasmaComponents.Label {
+                    id: panelAqiLbl
+                    anchors.centerIn: parent
+                    text: "AQI " + weatherController.currentUsAqi
+                    font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                    font.bold: true
+                }
             }
 
             PlasmaComponents.Label {
@@ -111,11 +160,29 @@ PlasmoidItem {
             anchors.centerIn: parent
             spacing: 2
 
-            Kirigami.Icon {
+            Item {
                 Layout.alignment: Qt.AlignHCenter
-                source: weatherController.currentWeather.valid ? weatherController.currentWeather.iconName : "weather-few-clouds"
                 Layout.preferredWidth: Math.min(compactRoot.width * 0.8, Kirigami.Units.iconSizes.medium)
                 Layout.preferredHeight: Layout.preferredWidth
+
+                Kirigami.Icon {
+                    anchors.fill: parent
+                    source: weatherController.currentWeather.valid ? weatherController.currentWeather.iconName : "weather-few-clouds"
+                    isMask: compactRoot.symbolic
+                    color: Kirigami.Theme.textColor
+                }
+
+                Rectangle {
+                    visible: compactRoot.hasAlertBadge
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    width: 7
+                    height: 7
+                    radius: 3.5
+                    color: compactRoot.alertSevere ? "#ef4444" : "#f59e0b"
+                    border.color: Kirigami.Theme.backgroundColor
+                    border.width: 1
+                }
             }
 
             PlasmaComponents.Label {
@@ -139,8 +206,123 @@ PlasmoidItem {
         Layout.minimumHeight: Kirigami.Units.gridUnit * 24
 
         property int currentTab: Plasmoid.configuration.defaultTab || 0
+        readonly property bool desktopGlassMode: Plasmoid.formFactor === PlasmaCore.Types.Planar
+            && Boolean(Plasmoid.configuration.desktopTransparentBackground)
+
+        // Frameless translucent desktop wallpaper card when placed directly on the desktop
+        Rectangle {
+            visible: fullRoot.desktopGlassMode
+            anchors.fill: parent
+            radius: 14
+            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.56)
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.16)
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.smallSpacing
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    PlasmaComponents.Label {
+                        Layout.fillWidth: true
+                        text: weatherController.activeLocation && weatherController.activeLocation.name !== ""
+                            ? weatherController.activeLocation.displayName : "PlasmaCast"
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+                    PlasmaComponents.ToolButton {
+                        icon.name: "view-refresh"
+                        enabled: !weatherController.loading
+                        onClicked: weatherController.refreshAll()
+                    }
+                    PlasmaComponents.ToolButton {
+                        icon.name: "window-new"
+                        onClicked: weatherController.openFullApp("dashboard")
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Kirigami.Icon {
+                        source: weatherController.currentWeather.valid ? weatherController.currentWeather.iconName : "weather-few-clouds"
+                        Layout.preferredWidth: 58
+                        Layout.preferredHeight: 58
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        PlasmaComponents.Label {
+                            text: weatherController.currentWeather.valid
+                                ? weatherController.formatTemp(weatherController.currentWeather.temperatureC) : "--°"
+                            font.pointSize: Math.round(Kirigami.Theme.defaultFont.pointSize * 2.4)
+                            font.bold: true
+                        }
+                        PlasmaComponents.Label {
+                            text: weatherController.currentWeather.valid
+                                ? (weatherController.currentWeather.conditionText
+                                   + " • H: " + weatherController.formatTemp(weatherController.todayHighC, false)
+                                   + " L: " + weatherController.formatTemp(weatherController.todayLowC, false))
+                                : "Loading..."
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            opacity: 0.85
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        PlasmaComponents.Label {
+                            visible: weatherController.nextPrecipSummary !== ""
+                            text: "💧 " + weatherController.nextPrecipSummary
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            color: "#38bdf8"
+                            font.bold: true
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Repeater {
+                        model: weatherController.dailyModel
+                        delegate: ColumnLayout {
+                            required property int index
+                            required property string dayLabel
+                            required property string iconName
+                            required property int tempMinDisplay
+                            required property int tempMaxDisplay
+                            visible: index < 5
+                            Layout.fillWidth: true
+                            spacing: 2
+                            PlasmaComponents.Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: index === 0 ? "Today" : dayLabel.slice(0, 3)
+                                font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                opacity: 0.78
+                            }
+                            Kirigami.Icon {
+                                Layout.alignment: Qt.AlignHCenter
+                                source: iconName
+                                implicitWidth: 20
+                                implicitHeight: 20
+                            }
+                            PlasmaComponents.Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: tempMaxDisplay + "° / " + tempMinDisplay + "°"
+                                font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                font.bold: true
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         ColumnLayout {
+            visible: !fullRoot.desktopGlassMode
             anchors.fill: parent
             anchors.margins: Kirigami.Units.smallSpacing
             spacing: Kirigami.Units.smallSpacing
@@ -357,14 +539,14 @@ PlasmoidItem {
                                 title: "Humidity"
                                 iconName: "raindrop"
                                 value: weatherController.currentWeather.humidity + "%"
-                                subtitle: "Dew pt " + weatherController.formatTemp(weatherController.currentWeather.dewPointC)
+                                subtitle: weatherController.dewPointComfortLabel
                             }
                             WeatherMetricTile {
                                 Layout.fillWidth: true
                                 title: "Pressure"
                                 iconName: "speedometer"
                                 value: weatherController.formatPressure(weatherController.currentWeather.pressureHpa)
-                                subtitle: "Clouds " + weatherController.currentWeather.cloudCover + "%"
+                                subtitle: weatherController.pressureTrendLabel
                             }
                             WeatherMetricTile {
                                 Layout.fillWidth: true

@@ -348,6 +348,55 @@ QString WeatherUtils::aqiCategory(int usAqi)
     return QStringLiteral("Hazardous");
 }
 
+QString WeatherUtils::dewPointComfort(double dewPointC)
+{
+    if (dewPointC < 10.0) {
+        return QStringLiteral("Dry");
+    }
+    if (dewPointC < 16.0) {
+        return QStringLiteral("Comfortable");
+    }
+    if (dewPointC < 20.0) {
+        return QStringLiteral("Humid");
+    }
+    if (dewPointC < 24.0) {
+        return QStringLiteral("Muggy");
+    }
+    return QStringLiteral("Oppressive");
+}
+
+QString WeatherUtils::precipType(int wmoCode, double tempC)
+{
+    if (wmoCode == 95 || wmoCode == 96 || wmoCode == 99) {
+        return QStringLiteral("storm");
+    }
+    if (wmoCode == 56 || wmoCode == 57 || wmoCode == 66 || wmoCode == 67) {
+        return QStringLiteral("sleet");
+    }
+    if ((wmoCode >= 71 && wmoCode <= 77) || wmoCode == 85 || wmoCode == 86) {
+        return QStringLiteral("snow");
+    }
+    if (tempC <= 0.5 && (wmoCode >= 51 && wmoCode <= 82)) {
+        return QStringLiteral("snow");
+    }
+    return QStringLiteral("rain");
+}
+
+QString WeatherUtils::formatClock(const QDateTime &dt, bool use12h, bool includeMinutes)
+{
+    if (!dt.isValid()) {
+        return includeMinutes ? QStringLiteral("--:--") : QStringLiteral("--");
+    }
+    if (use12h) {
+        return includeMinutes
+            ? dt.toString(QStringLiteral("h:mm AP"))
+            : dt.toString(QStringLiteral("h AP"));
+    }
+    return includeMinutes
+        ? dt.toString(QStringLiteral("HH:mm"))
+        : dt.toString(QStringLiteral("HH:00"));
+}
+
 QJsonObject CurrentWeather::toJson() const
 {
     return QJsonObject{
@@ -408,10 +457,13 @@ QJsonObject WeatherBundle::toJson() const
         hourlyArr.append(QJsonObject{
             {QStringLiteral("timestamp"), h.timestamp.toString(Qt::ISODate)},
             {QStringLiteral("temperatureC"), h.temperatureC},
+            {QStringLiteral("feelsLikeC"), h.feelsLikeC},
             {QStringLiteral("precipitationProb"), h.precipitationProb},
             {QStringLiteral("precipitationMm"), h.precipitationMm},
             {QStringLiteral("windSpeedKmh"), h.windSpeedKmh},
+            {QStringLiteral("windGustsKmh"), h.windGustsKmh},
             {QStringLiteral("windDirectionDeg"), h.windDirectionDeg},
+            {QStringLiteral("pressureHpa"), h.pressureHpa},
             {QStringLiteral("cloudCover"), h.cloudCover},
             {QStringLiteral("wmoCode"), h.wmoCode},
             {QStringLiteral("iconName"), h.iconName},
@@ -458,10 +510,13 @@ WeatherBundle WeatherBundle::fromJson(const QJsonObject &obj)
         HourlyForecast h;
         h.timestamp = QDateTime::fromString(ho.value(QStringLiteral("timestamp")).toString(), Qt::ISODate);
         h.temperatureC = ho.value(QStringLiteral("temperatureC")).toDouble();
+        h.feelsLikeC = ho.value(QStringLiteral("feelsLikeC")).toDouble(h.temperatureC);
         h.precipitationProb = ho.value(QStringLiteral("precipitationProb")).toInt();
         h.precipitationMm = ho.value(QStringLiteral("precipitationMm")).toDouble();
         h.windSpeedKmh = ho.value(QStringLiteral("windSpeedKmh")).toDouble();
+        h.windGustsKmh = ho.value(QStringLiteral("windGustsKmh")).toDouble(h.windSpeedKmh);
         h.windDirectionDeg = ho.value(QStringLiteral("windDirectionDeg")).toInt();
+        h.pressureHpa = ho.value(QStringLiteral("pressureHpa")).toDouble(1013.25);
         h.cloudCover = ho.value(QStringLiteral("cloudCover")).toInt();
         h.wmoCode = ho.value(QStringLiteral("wmoCode")).toInt();
         h.iconName = ho.value(QStringLiteral("iconName")).toString(QStringLiteral("weather-clear"));

@@ -8,6 +8,7 @@ set_source_files_properties(qml/MovingMapsPage.qml PROPERTIES QT_RESOURCE_ALIAS 
 set_source_files_properties(qml/WebMovingMap.qml PROPERTIES QT_RESOURCE_ALIAS WebMovingMap.qml)
 set_source_files_properties(qml/CitiesPage.qml PROPERTIES QT_RESOURCE_ALIAS CitiesPage.qml)
 set_source_files_properties(qml/SettingsPage.qml PROPERTIES QT_RESOURCE_ALIAS SettingsPage.qml)
+set_source_files_properties(qml/WeatherTrendChart.qml PROPERTIES QT_RESOURCE_ALIAS WeatherTrendChart.qml)
 
 qt_add_qml_module(plasmacast
     URI org.colonelpanik.plasmacast.app
@@ -19,6 +20,7 @@ qt_add_qml_module(plasmacast
         qml/WebMovingMap.qml
         qml/CitiesPage.qml
         qml/SettingsPage.qml
+        qml/WeatherTrendChart.qml
 )
 
 qt_add_resources(plasmacast "map_assets"

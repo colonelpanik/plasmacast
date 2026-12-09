@@ -16,6 +16,7 @@ Kirigami.ScrollablePage {
 
     property int expandedDayIndex: -1
     property bool alertsExpanded: false
+    property bool aqiDetailsExpanded: false
 
     title: controller.activeLocation && controller.activeLocation.name !== ""
         ? controller.activeLocation.displayName
@@ -250,28 +251,64 @@ Kirigami.ScrollablePage {
                         }
                     }
 
-                    // Imminent precipitation pill (when rain/snow expected within 6 hours)
+                    // Imminent precipitation pill + 15-min hyperlocal nowcast intensity strip
                     Rectangle {
                         visible: controller.nextPrecipSummary !== ""
                         radius: 6
                         color: Qt.alpha("#38bdf8", 0.2)
                         border.color: Qt.alpha("#38bdf8", 0.45)
-                        implicitWidth: precipPillRow.implicitWidth + 14
-                        implicitHeight: precipPillRow.implicitHeight + 6
+                        implicitWidth: precipPillCol.implicitWidth + 16
+                        implicitHeight: precipPillCol.implicitHeight + 8
 
-                        RowLayout {
-                            id: precipPillRow
+                        ColumnLayout {
+                            id: precipPillCol
                             anchors.centerIn: parent
-                            spacing: 5
-                            Kirigami.Icon {
-                                source: "weather-showers-scattered"
-                                implicitWidth: 14
-                                implicitHeight: 14
+                            spacing: 4
+
+                            RowLayout {
+                                spacing: 5
+                                Kirigami.Icon {
+                                    source: "weather-showers-scattered"
+                                    implicitWidth: 14
+                                    implicitHeight: 14
+                                }
+                                QQC2.Label {
+                                    text: controller.nextPrecipSummary
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    font.bold: true
+                                }
                             }
-                            QQC2.Label {
-                                text: controller.nextPrecipSummary
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                font.bold: true
+
+                            // 15-minute bar strip when hyperlocal precipitation is detected
+                            RowLayout {
+                                visible: controller.hasMinutely15Precip && controller.minutely15Precip.length > 0
+                                spacing: 3
+                                Repeater {
+                                    model: controller.minutely15Precip
+                                    delegate: Item {
+                                        required property var modelData
+                                        Layout.preferredWidth: 14
+                                        Layout.preferredHeight: 18
+                                        Rectangle {
+                                            anchors.bottom: parent.bottom
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: 10
+                                            height: {
+                                                const v = Math.max(modelData.precipMm || 0, (modelData.snowfallCm || 0) * 1.5)
+                                                return v <= 0.02 ? 2 : Math.max(4, Math.min(18, Math.round(v * 9)))
+                                            }
+                                            radius: 2
+                                            color: modelData.isSnow ? "#e0f2fe" : "#38bdf8"
+                                            opacity: ((modelData.precipMm || 0) > 0.02 || (modelData.snowfallCm || 0) > 0.02) ? 0.95 : 0.25
+                                        }
+                                    }
+                                }
+                                QQC2.Label {
+                                    text: "next 3h"
+                                    font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                    opacity: 0.72
+                                    Layout.leftMargin: 4
+                                }
                             }
                         }
                     }
@@ -374,14 +411,14 @@ Kirigami.ScrollablePage {
                 title: "Humidity"
                 iconName: "raindrop"
                 value: controller.currentWeather.humidity + "%"
-                subtitle: "Dew pt " + controller.formatTemp(controller.currentWeather.dewPointC)
+                subtitle: controller.dewPointComfortLabel
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
                 title: "Pressure"
                 iconName: "speedometer"
                 value: controller.formatPressure(controller.currentWeather.pressureHpa)
-                subtitle: "Cloud cover " + controller.currentWeather.cloudCover + "%"
+                subtitle: controller.pressureTrendLabel
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
@@ -403,13 +440,13 @@ Kirigami.ScrollablePage {
                 iconName: "weather-mist"
                 value: controller.currentUsAqi >= 0 ? String(controller.currentUsAqi) : "—"
                 subtitle: controller.currentUsAqi >= 0
-                    ? (controller.currentAqiCategory + " • PM2.5 " + controller.currentPm25.toFixed(1))
+                    ? (controller.currentAqiCategory + " • Click for details")
                     : "Open-Meteo CAMS"
 
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.openMapsLayerRequested("aqi")
+                    onClicked: root.aqiDetailsExpanded = !root.aqiDetailsExpanded
                 }
             }
             WeatherMetricTile {
@@ -439,15 +476,19 @@ Kirigami.ScrollablePage {
             }
         }
 
-        // 24-Hour Temperature & Precipitation Chart (KF6QuickCharts)
+        // Expandable Air Quality & Pollen Health Breakdown
         Rectangle {
+            id: aqiDrawer
+            readonly property var aq: controller.airQualityDetails
+            visible: root.aqiDetailsExpanded && Boolean(aq && aq.valid)
             Layout.fillWidth: true
             radius: 12
-            color: Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.65)
-            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
-            implicitHeight: 240
+            color: Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.72)
+            border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.3)
+            implicitHeight: aqiDrawerCol.implicitHeight + Kirigami.Units.largeSpacing * 2
 
             ColumnLayout {
+                id: aqiDrawerCol
                 anchors.fill: parent
                 anchors.margins: Kirigami.Units.largeSpacing
                 spacing: Kirigami.Units.smallSpacing
@@ -456,111 +497,102 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     Kirigami.Heading {
                         level: 4
-                        text: "24-Hour Temperature & Precipitation Trend"
+                        text: "Air Quality & Pollen Breakdown — " + (aqiDrawer.aq.category || "")
                     }
                     Item { Layout.fillWidth: true }
-                    RowLayout {
-                        spacing: 12
-                        RowLayout {
-                            spacing: 4
-                            Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: 5; color: Kirigami.Theme.highlightColor }
-                            QQC2.Label {
-                                text: controller.settings.isImperial ? "Temp (°F)" : "Temp (°C)"
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                            }
-                        }
-                        RowLayout {
-                            spacing: 4
-                            Rectangle { Layout.preferredWidth: 10; Layout.preferredHeight: 10; radius: 2; color: "#4cc9f0" }
-                            QQC2.Label {
-                                text: "Precip (%)"
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                            }
-                        }
+                    QQC2.Button {
+                        text: "Open Live AQI Map"
+                        icon.name: "globe"
+                        onClicked: root.openMapsLayerRequested("aqi")
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "window-close"
+                        onClicked: root.aqiDetailsExpanded = false
                     }
                 }
 
-                Item {
+                GridLayout {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    columns: root.width > 720 ? 6 : 3
+                    columnSpacing: 12
+                    rowSpacing: 6
 
-                    Charts.BarChart {
-                        anchors.fill: parent
-                        anchors.leftMargin: 36
-                        anchors.bottomMargin: 22
-                        yRange.from: 0
-                        yRange.to: 100
-                        yRange.automatic: false
-                        barWidth: 10
-                        spacing: 4
-                        opacity: 0.45
-                        colorSource: Charts.SingleValueSource { value: "#4cc9f0" }
-                        valueSources: [
-                            Charts.ArraySource {
-                                array: controller.hourlyChartPrecipProb
-                            }
-                        ]
+                    ColumnLayout {
+                        QQC2.Label { text: "EU AQI"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: (aqiDrawer.aq.euAqi >= 0 ? String(aqiDrawer.aq.euAqi) : "—"); font.bold: true }
                     }
-
-                    Charts.LineChart {
-                        id: tempChart
-                        anchors.fill: parent
-                        anchors.leftMargin: 36
-                        anchors.bottomMargin: 22
-                        smooth: true
-                        lineWidth: 2.5
-                        fillOpacity: 0.14
-                        colorSource: Charts.SingleValueSource { value: Kirigami.Theme.highlightColor }
-                        valueSources: [
-                            Charts.ArraySource {
-                                array: controller.hourlyChartTemps
-                            }
-                        ]
+                    ColumnLayout {
+                        QQC2.Label { text: "PM2.5"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.pm25 || 0).toFixed(1) + " µg/m³"; font.bold: true }
                     }
-
-                    ChartControls.AxisLabels {
-                        anchors.left: parent.left
-                        anchors.top: tempChart.top
-                        anchors.bottom: tempChart.bottom
-                        width: 32
-                        direction: ChartControls.AxisLabels.VerticalBottomTop
-                        source: Charts.ChartAxisSource {
-                            chart: tempChart
-                            axis: Charts.ChartAxisSource.YAxis
-                            itemCount: 4
-                        }
-                        delegate: QQC2.Label {
-                            text: Math.round(ChartControls.AxisLabels.label) + "°"
-                            font.pointSize: Kirigami.Theme.smallFont.pointSize
-                            opacity: 0.7
-                        }
+                    ColumnLayout {
+                        QQC2.Label { text: "PM10"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.pm10 || 0).toFixed(1) + " µg/m³"; font.bold: true }
                     }
+                    ColumnLayout {
+                        QQC2.Label { text: "Ozone (O₃)"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.ozone || 0).toFixed(0) + " µg/m³"; font.bold: true }
+                    }
+                    ColumnLayout {
+                        QQC2.Label { text: "NO₂"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.no2 || 0).toFixed(1) + " µg/m³"; font.bold: true }
+                    }
+                    ColumnLayout {
+                        QQC2.Label { text: "SO₂"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.so2 || 0).toFixed(1) + " µg/m³"; font.bold: true }
+                    }
+                }
 
-                    RowLayout {
-                        anchors.left: tempChart.left
-                        anchors.right: tempChart.right
-                        anchors.bottom: parent.bottom
-                        height: 18
+                Kirigami.Separator {
+                    visible: Boolean(aqiDrawer.aq.hasPollen)
+                    Layout.fillWidth: true
+                }
 
-                        Repeater {
-                            model: 6
-                            delegate: QQC2.Label {
-                                required property int index
-                                Layout.fillWidth: true
-                                horizontalAlignment: index === 0 ? Text.AlignLeft : (index === 5 ? Text.AlignRight : Text.AlignHCenter)
-                                text: {
-                                    const arr = controller.hourlyChartLabels
-                                    if (!arr || arr.length === 0) return ""
-                                    const idx = Math.min(arr.length - 1, Math.round(index * (arr.length - 1) / 5))
-                                    return arr[idx]
-                                }
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                opacity: 0.7
-                            }
-                        }
+                GridLayout {
+                    visible: Boolean(aqiDrawer.aq.hasPollen)
+                    Layout.fillWidth: true
+                    columns: root.width > 720 ? 6 : 3
+                    columnSpacing: 12
+                    rowSpacing: 6
+
+                    ColumnLayout {
+                        visible: (aqiDrawer.aq.birch || -1) >= 0
+                        QQC2.Label { text: "Birch Pollen"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.birch || 0).toFixed(0) + " gr/m³"; font.bold: true }
+                    }
+                    ColumnLayout {
+                        visible: (aqiDrawer.aq.grass || -1) >= 0
+                        QQC2.Label { text: "Grass Pollen"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.grass || 0).toFixed(0) + " gr/m³"; font.bold: true }
+                    }
+                    ColumnLayout {
+                        visible: (aqiDrawer.aq.alder || -1) >= 0
+                        QQC2.Label { text: "Alder Pollen"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.alder || 0).toFixed(0) + " gr/m³"; font.bold: true }
+                    }
+                    ColumnLayout {
+                        visible: (aqiDrawer.aq.mugwort || -1) >= 0
+                        QQC2.Label { text: "Mugwort"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.mugwort || 0).toFixed(0) + " gr/m³"; font.bold: true }
+                    }
+                    ColumnLayout {
+                        visible: (aqiDrawer.aq.olive || -1) >= 0
+                        QQC2.Label { text: "Olive Pollen"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.olive || 0).toFixed(0) + " gr/m³"; font.bold: true }
+                    }
+                    ColumnLayout {
+                        visible: (aqiDrawer.aq.ragweed || -1) >= 0
+                        QQC2.Label { text: "Ragweed"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: Number(aqiDrawer.aq.ragweed || 0).toFixed(0) + " gr/m³"; font.bold: true }
                     }
                 }
             }
+        }
+
+        // Google Weather-Style Interactive 24h/48h Chart (Temp + Day/Night, Precip Type, Wind Gauge, Multi-Model)
+        WeatherTrendChart {
+            Layout.fillWidth: true
+            controller: root.controller
         }
 
         // Hourly strip

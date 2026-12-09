@@ -51,6 +51,64 @@ Kirigami.Page {
         }
     }
 
+    function togglePlayActiveLayer() {
+        if (isRadarLayer && controller && controller.radarModel) {
+            controller.radarModel.togglePlay()
+        } else if (isOverlayLayer && overlayFramesList.length > 1) {
+            overlayPlaying = !overlayPlaying
+        } else if (isGridLayer) {
+            forecastPlaying = !forecastPlaying
+        }
+    }
+
+    function stepActiveLayerFrame(delta) {
+        if (isRadarLayer && controller && controller.radarModel) {
+            controller.radarModel.playing = false
+            const total = Math.max(1, controller.radarModel.frameCount)
+            controller.radarModel.currentIndex = (controller.radarModel.currentIndex + delta + total) % total
+        } else if (isOverlayLayer && overlayFramesList.length > 1) {
+            overlayPlaying = false
+            const total = overlayFramesList.length
+            overlayFrameIndex = (overlayFrameIndex + delta + total) % total
+        } else if (isGridLayer) {
+            forecastPlaying = false
+            const total = Math.max(1, forecastTimestamps.length || 24)
+            forecastFrameIndex = (forecastFrameIndex + delta + total) % total
+        }
+    }
+
+    function stepMapLayer(delta) {
+        const list = layersModel
+        if (!list || list.length <= 1) return
+        let cur = 0
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id === activeLayer) {
+                cur = i
+                break
+            }
+        }
+        const next = (cur + delta + list.length) % list.length
+        selectLayer(list[next].id, list[next].kind, true)
+    }
+
+    Shortcut { enabled: root.visible; sequence: "Space"; onActivated: root.togglePlayActiveLayer() }
+    Shortcut { enabled: root.visible; sequence: "Left"; onActivated: root.stepActiveLayerFrame(-1) }
+    Shortcut { enabled: root.visible; sequence: "Right"; onActivated: root.stepActiveLayerFrame(1) }
+    Shortcut { enabled: root.visible; sequence: "["; onActivated: root.stepMapLayer(-1) }
+    Shortcut { enabled: root.visible; sequence: "]"; onActivated: root.stepMapLayer(1) }
+    Shortcut { enabled: root.visible && root.useWebMovingMap; sequence: "+"; onActivated: webMap.zoomIn() }
+    Shortcut { enabled: root.visible && root.useWebMovingMap; sequence: "="; onActivated: webMap.zoomIn() }
+    Shortcut { enabled: root.visible && root.useWebMovingMap; sequence: "-"; onActivated: webMap.zoomOut() }
+    Shortcut { enabled: root.visible && root.useWebMovingMap; sequence: "0"; onActivated: webMap.recenter() }
+    Shortcut {
+        enabled: root.visible && root.useWebMovingMap
+        sequence: "Escape"
+        onActivated: {
+            if (root.controller) root.controller.clearInspectPoint()
+            webMap.clearInspectPin()
+        }
+    }
+
     function scrollActiveLayerIntoView() {
         const list = layersModel
         if (!list) return

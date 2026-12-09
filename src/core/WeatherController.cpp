@@ -54,22 +54,39 @@ WeatherController::WeatherController(QObject *parent)
         Q_EMIT savedCityPinsChanged();
         const LocationInfo loc = m_settings->activeLocation();
         if (loc.isValid() && !(loc == m_lastFetchedLocation)) {
+            m_minutely15Precip.clear();
+            m_hasMinutely15Precip = false;
+            m_minutely15Summary.clear();
+            Q_EMIT minutely15Changed();
+            const bool hadModels = !m_modelComparisonData.isEmpty();
+            m_modelComparisonData.clear();
+            m_modelComparisonLocId.clear();
+            Q_EMIT modelComparisonChanged();
             loadCachedSnapshot(loc);
             refreshWeather();
+            if (hadModels) {
+                fetchModelComparison();
+            }
         }
         refreshSavedCitySummaries();
     });
 
     connect(m_settings, &AppSettings::settingsChanged, this, [this]() {
         m_hourlyModel->setImperial(m_settings->isImperial());
+        m_hourlyModel->setUse12HourClock(m_settings->use12HourClock());
         m_dailyModel->setImperial(m_settings->isImperial());
+        m_dailyModel->setUse12HourClock(m_settings->use12HourClock());
         m_savedLocations->setImperial(m_settings->isImperial());
+        m_savedLocations->setUse12HourClock(m_settings->use12HourClock());
         m_radarModel->setOwmLayer(m_settings->owmMapLayer());
         syncRadarSourceForActiveCity();
         updateRefreshTimer();
         Q_EMIT weatherChanged();
         Q_EMIT savedCityPinsChanged();
         refreshWeather();
+        if (!m_modelComparisonData.isEmpty()) {
+            fetchModelComparison();
+        }
     });
 
     connect(m_secrets, &SecretStore::keysChanged, this, [this]() {
@@ -94,8 +111,11 @@ WeatherController::WeatherController(QObject *parent)
 
     syncModelsFromSettings();
     m_hourlyModel->setImperial(m_settings->isImperial());
+    m_hourlyModel->setUse12HourClock(m_settings->use12HourClock());
     m_dailyModel->setImperial(m_settings->isImperial());
+    m_dailyModel->setUse12HourClock(m_settings->use12HourClock());
     m_savedLocations->setImperial(m_settings->isImperial());
+    m_savedLocations->setUse12HourClock(m_settings->use12HourClock());
     m_radarModel->setOwmApiKey(m_secrets->openWeatherMapApiKey());
     m_radarModel->setOwmLayer(m_settings->owmMapLayer());
     syncRadarSourceForActiveCity();
@@ -518,6 +538,7 @@ void WeatherController::refreshWeather()
     }
 
     fetchCurrentAqi(loc);
+    fetchMinutely15Nowcast(loc);
     fetchActiveAlerts(loc);
 }
 
@@ -779,26 +800,146 @@ QString WeatherController::moonPhaseLabel() const
 
 QString WeatherController::nextPrecipSummary() const
 {
+    if (!m_minutely15Summary.isEmpty()) {
+        return m_minutely15Summary;
+    }
     const auto &items = m_hourlyModel->items();
     const int limit = std::min<int>(static_cast<int>(items.size()), 7);
+    const bool use12h = m_settings->use12HourClock();
     for (int i = 0; i < limit; ++i) {
         const HourlyForecast &h = items.at(i);
         if (h.precipitationProb >= 40 || h.precipitationMm >= 0.2) {
-            const bool isSnow = (h.wmoCode >= 71 && h.wmoCode <= 77)
-                || h.wmoCode == 85 || h.wmoCode == 86
-                || (h.temperatureC <= 0.5 && h.precipitationMm > 0.0);
-            const QString kind = isSnow ? QStringLiteral("Snow") : QStringLiteral("Rain");
+            const QString ptype = WeatherUtils::precipType(h.wmoCode, h.temperatureC);
+            const QString kind = (ptype == QStringLiteral("snow"))
+                ? QStringLiteral("Snow")
+                : (ptype == QStringLiteral("sleet") ? QStringLiteral("Sleet")
+                                                    : (ptype == QStringLiteral("storm") ? QStringLiteral("Storms")
+                                                                                        : QStringLiteral("Rain")));
             if (i == 0) {
                 return QStringLiteral("%1 now (%2%)").arg(kind).arg(h.precipitationProb);
             }
             return QStringLiteral("%1 likely in ~%2h (%3, %4%)")
                 .arg(kind)
                 .arg(i)
-                .arg(h.timestamp.toString(QStringLiteral("HH:00")))
+                .arg(WeatherUtils::formatClock(h.timestamp, use12h, false))
                 .arg(h.precipitationProb);
         }
     }
     return {};
+}
+
+QString WeatherController::pressureTrendLabel() const
+{
+    const auto &items = m_hourlyModel->items();
+    if (!m_current.valid || items.size() < 4) {
+        return QStringLiteral("Cloud cover %1%").arg(m_current.cloudCover);
+    }
+    const double deltaHpa = items.at(3).pressureHpa - items.at(0).pressureHpa;
+    QString arrow = QStringLiteral("→ Steady");
+    if (deltaHpa >= 1.2) {
+        arrow = QStringLiteral("↑ Rising");
+    } else if (deltaHpa <= -1.2) {
+        arrow = QStringLiteral("↓ Falling");
+    }
+    if (std::abs(deltaHpa) < 0.6) {
+        return QStringLiteral("%1 • Clouds %2%").arg(arrow).arg(m_current.cloudCover);
+    }
+    const QString sign = deltaHpa > 0.0 ? QStringLiteral("+") : QString();
+    if (m_settings->isImperial()) {
+        return QStringLiteral("%1 (%2%3 inHg/3h)")
+            .arg(arrow, sign, QString::number(WeatherUtils::hpaToInHg(deltaHpa), 'f', 2));
+    }
+    return QStringLiteral("%1 (%2%3 hPa/3h)")
+        .arg(arrow, sign, QString::number(deltaHpa, 'f', 1));
+}
+
+QString WeatherController::dewPointComfortLabel() const
+{
+    return QStringLiteral("Dew pt %1 • %2")
+        .arg(formatTemp(m_current.dewPointC), WeatherUtils::dewPointComfort(m_current.dewPointC));
+}
+
+void WeatherController::fetchMinutely15Nowcast(const LocationInfo &location)
+{
+    QUrl url(QStringLiteral("https://api.open-meteo.com/v1/forecast"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("latitude"), QString::number(location.latitude, 'f', 4));
+    q.addQueryItem(QStringLiteral("longitude"), QString::number(location.longitude, 'f', 4));
+    q.addQueryItem(QStringLiteral("minutely_15"), QStringLiteral("precipitation,snowfall,weather_code"));
+    q.addQueryItem(QStringLiteral("forecast_minutely_15"), QStringLiteral("12"));
+    q.addQueryItem(QStringLiteral("timezone"), QStringLiteral("auto"));
+    url.setQuery(q);
+
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+    QNetworkReply *reply = m_nam->get(req);
+    const QString locId = location.id;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, locId]() {
+        reply->deleteLater();
+        if (m_settings->activeLocation().id != locId || reply->error() != QNetworkReply::NoError) {
+            return;
+        }
+        const QJsonObject root = QJsonDocument::fromJson(reply->readAll()).object();
+        const QJsonObject m15 = root.value(QStringLiteral("minutely_15")).toObject();
+        const QJsonArray times = m15.value(QStringLiteral("time")).toArray();
+        const QJsonArray precs = m15.value(QStringLiteral("precipitation")).toArray();
+        const QJsonArray snows = m15.value(QStringLiteral("snowfall")).toArray();
+        const QJsonArray wmos = m15.value(QStringLiteral("weather_code")).toArray();
+
+        const bool use12h = m_settings->use12HourClock();
+        QVariantList list;
+        int firstWetIdx = -1;
+        int lastWetIdx = -1;
+        bool anySnow = false;
+        const int n = std::min<int>(static_cast<int>(times.size()), 12);
+        list.reserve(n);
+        for (int i = 0; i < n; ++i) {
+            const QDateTime dt = QDateTime::fromString(times.at(i).toString(), Qt::ISODate);
+            const double p = (i < precs.size()) ? precs.at(i).toDouble(0.0) : 0.0;
+            const double s = (i < snows.size()) ? snows.at(i).toDouble(0.0) : 0.0;
+            const int wmo = (i < wmos.size()) ? wmos.at(i).toInt(0) : 0;
+            const bool isSnow = (s > 0.01) || (WeatherUtils::precipType(wmo, m_current.temperatureC) == QStringLiteral("snow"));
+            const bool wet = (p >= 0.05 || s >= 0.03);
+            if (wet) {
+                if (firstWetIdx < 0) firstWetIdx = i;
+                lastWetIdx = i;
+                if (isSnow) anySnow = true;
+            }
+            list.append(QVariantMap{
+                {QStringLiteral("timeLabel"), i == 0 ? QStringLiteral("Now") : WeatherUtils::formatClock(dt, use12h, true)},
+                {QStringLiteral("precipMm"), p},
+                {QStringLiteral("snowfallCm"), s},
+                {QStringLiteral("isSnow"), isSnow},
+                {QStringLiteral("precipType"), isSnow ? QStringLiteral("snow") : WeatherUtils::precipType(wmo, m_current.temperatureC)},
+            });
+        }
+
+        m_minutely15Precip = list;
+        m_hasMinutely15Precip = (firstWetIdx >= 0);
+        if (firstWetIdx >= 0) {
+            const QString kind = anySnow ? QStringLiteral("Snow") : QStringLiteral("Rain");
+            if (firstWetIdx == 0) {
+                if (lastWetIdx < n - 1 && lastWetIdx + 1 < times.size()) {
+                    const QDateTime clearDt = QDateTime::fromString(times.at(lastWetIdx + 1).toString(), Qt::ISODate);
+                    m_minutely15Summary = QStringLiteral("%1 now — easing around %2")
+                        .arg(kind, WeatherUtils::formatClock(clearDt, use12h, true));
+                } else {
+                    m_minutely15Summary = QStringLiteral("%1 continuing for the next 2+ hours").arg(kind);
+                }
+            } else {
+                const int mins = firstWetIdx * 15;
+                const QDateTime startDt = QDateTime::fromString(times.at(firstWetIdx).toString(), Qt::ISODate);
+                m_minutely15Summary = QStringLiteral("%1 starting in ~%2 min (%3)")
+                    .arg(kind)
+                    .arg(mins)
+                    .arg(WeatherUtils::formatClock(startDt, use12h, true));
+            }
+        } else {
+            m_minutely15Summary.clear();
+        }
+        Q_EMIT minutely15Changed();
+        Q_EMIT weatherChanged();
+    });
 }
 
 QString WeatherController::currentAqiCategory() const
@@ -812,7 +953,9 @@ void WeatherController::fetchCurrentAqi(const LocationInfo &location)
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("latitude"), QString::number(location.latitude, 'f', 4));
     q.addQueryItem(QStringLiteral("longitude"), QString::number(location.longitude, 'f', 4));
-    q.addQueryItem(QStringLiteral("current"), QStringLiteral("us_aqi,pm2_5"));
+    q.addQueryItem(QStringLiteral("current"),
+                   QStringLiteral("us_aqi,european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,"
+                                  "alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen"));
     url.setQuery(q);
 
     QNetworkRequest req(url);
@@ -832,12 +975,257 @@ void WeatherController::fetchCurrentAqi(const LocationInfo &location)
         if (cur.contains(QStringLiteral("us_aqi")) && !cur.value(QStringLiteral("us_aqi")).isNull()) {
             m_currentUsAqi = qRound(cur.value(QStringLiteral("us_aqi")).toDouble(-1.0));
             m_currentPm25 = cur.value(QStringLiteral("pm2_5")).toDouble(0.0);
+
+            auto readOpt = [&cur](const QString &key) -> double {
+                const QJsonValue v = cur.value(key);
+                return (v.isUndefined() || v.isNull()) ? -1.0 : v.toDouble(-1.0);
+            };
+            const double alder = readOpt(QStringLiteral("alder_pollen"));
+            const double birch = readOpt(QStringLiteral("birch_pollen"));
+            const double grass = readOpt(QStringLiteral("grass_pollen"));
+            const double mugwort = readOpt(QStringLiteral("mugwort_pollen"));
+            const double olive = readOpt(QStringLiteral("olive_pollen"));
+            const double ragweed = readOpt(QStringLiteral("ragweed_pollen"));
+            const bool hasPollen = (alder >= 0.0 || birch >= 0.0 || grass >= 0.0
+                                    || mugwort >= 0.0 || olive >= 0.0 || ragweed >= 0.0);
+
+            m_airQualityDetails = QVariantMap{
+                {QStringLiteral("valid"), true},
+                {QStringLiteral("usAqi"), m_currentUsAqi},
+                {QStringLiteral("euAqi"), qRound(cur.value(QStringLiteral("european_aqi")).toDouble(-1.0))},
+                {QStringLiteral("category"), WeatherUtils::aqiCategory(m_currentUsAqi)},
+                {QStringLiteral("pm25"), m_currentPm25},
+                {QStringLiteral("pm10"), cur.value(QStringLiteral("pm10")).toDouble(0.0)},
+                {QStringLiteral("ozone"), cur.value(QStringLiteral("ozone")).toDouble(0.0)},
+                {QStringLiteral("no2"), cur.value(QStringLiteral("nitrogen_dioxide")).toDouble(0.0)},
+                {QStringLiteral("so2"), cur.value(QStringLiteral("sulphur_dioxide")).toDouble(0.0)},
+                {QStringLiteral("hasPollen"), hasPollen},
+                {QStringLiteral("alder"), alder},
+                {QStringLiteral("birch"), birch},
+                {QStringLiteral("grass"), grass},
+                {QStringLiteral("mugwort"), mugwort},
+                {QStringLiteral("olive"), olive},
+                {QStringLiteral("ragweed"), ragweed},
+            };
+
             Q_EMIT aqiChanged();
             if (m_lastBundle.current.valid) {
                 saveCachedSnapshot(m_settings->activeLocation(), m_lastBundle, m_currentUsAqi, m_currentPm25);
             }
         }
     });
+}
+
+QVariantMap WeatherController::parseModelComparisonJson(const QByteArray &jsonData, bool imperial, bool use12h)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(jsonData);
+    if (!doc.isObject()) {
+        return {};
+    }
+    const QJsonObject hourly = doc.object().value(QStringLiteral("hourly")).toObject();
+    const QJsonArray times = hourly.value(QStringLiteral("time")).toArray();
+    if (times.isEmpty()) {
+        return {};
+    }
+
+    const QDateTime nowLocal = QDateTime::currentDateTime();
+    int startIdx = 0;
+    for (int i = 0; i < times.size(); ++i) {
+        const QDateTime dt = QDateTime::fromString(times.at(i).toString(), Qt::ISODate);
+        if (dt.isValid() && dt >= nowLocal.addSecs(-3599)) {
+            startIdx = i;
+            break;
+        }
+    }
+    const int endIdx = std::min<int>(static_cast<int>(times.size()), startIdx + 48);
+    const int count = std::max(0, endIdx - startIdx);
+    if (count < 2) {
+        return {};
+    }
+
+    QVariantList labels;
+    QVariantList fullLabels;
+    labels.reserve(count);
+    fullLabels.reserve(count);
+    for (int i = startIdx; i < endIdx; ++i) {
+        const QDateTime dt = QDateTime::fromString(times.at(i).toString(), Qt::ISODate);
+        labels.append(i == startIdx ? QStringLiteral("Now")
+                                    : WeatherUtils::formatClock(dt, use12h, false));
+        fullLabels.append(dt.isValid()
+                              ? (dt.toString(QStringLiteral("ddd ")) + WeatherUtils::formatClock(dt, use12h, true))
+                              : times.at(i).toString());
+    }
+
+    struct ModelDef {
+        const char *key;
+        const char *name;
+        const char *color;
+    };
+    static const ModelDef defs[] = {
+        {"ecmwf_ifs025", "ECMWF", "#38bdf8"},
+        {"gfs_seamless", "GFS", "#f97316"},
+        {"icon_seamless", "ICON", "#a855f7"},
+        {"meteofrance_seamless", "Météo-France", "#22c55e"},
+        {"gem_seamless", "GEM", "#ec4899"},
+    };
+
+    QVariantList modelsOut;
+    for (const ModelDef &def : defs) {
+        const QString tempKey = QStringLiteral("temperature_2m_") + QLatin1String(def.key);
+        const QString precKey = QStringLiteral("precipitation_") + QLatin1String(def.key);
+        const QJsonArray tArr = hourly.value(tempKey).toArray();
+        const QJsonArray pArr = hourly.value(precKey).toArray();
+        if (tArr.size() <= startIdx) {
+            continue;
+        }
+        QVariantList temps;
+        QVariantList precips;
+        temps.reserve(count);
+        precips.reserve(count);
+        bool hasAnyValid = false;
+        for (int i = startIdx; i < endIdx; ++i) {
+            const QJsonValue tv = (i < tArr.size()) ? tArr.at(i) : QJsonValue();
+            if (!tv.isNull() && !tv.isUndefined()) {
+                double t = tv.toDouble();
+                if (imperial) {
+                    t = WeatherUtils::celsiusToFahrenheit(t);
+                }
+                temps.append(std::round(t * 10.0) / 10.0);
+                hasAnyValid = true;
+            } else {
+                temps.append(QVariant());
+            }
+            const QJsonValue pv = (i < pArr.size()) ? pArr.at(i) : QJsonValue();
+            if (!pv.isNull() && !pv.isUndefined()) {
+                double p = pv.toDouble(0.0);
+                if (imperial) {
+                    p = WeatherUtils::mmToInches(p);
+                }
+                precips.append(std::round(p * 100.0) / 100.0);
+            } else {
+                precips.append(0.0);
+            }
+        }
+        if (hasAnyValid) {
+            modelsOut.append(QVariantMap{
+                {QStringLiteral("id"), QLatin1String(def.key)},
+                {QStringLiteral("name"), QString::fromUtf8(def.name)},
+                {QStringLiteral("color"), QLatin1String(def.color)},
+                {QStringLiteral("temps"), temps},
+                {QStringLiteral("precips"), precips},
+            });
+        }
+    }
+
+    return QVariantMap{
+        {QStringLiteral("valid"), !modelsOut.isEmpty()},
+        {QStringLiteral("labels"), labels},
+        {QStringLiteral("fullLabels"), fullLabels},
+        {QStringLiteral("models"), modelsOut},
+    };
+}
+
+void WeatherController::fetchModelComparison()
+{
+    const LocationInfo loc = m_settings->activeLocation();
+    if (!loc.isValid() || m_modelComparisonLoading) {
+        return;
+    }
+
+    m_modelComparisonLoading = true;
+    m_modelComparisonLocId = loc.id;
+    Q_EMIT modelComparisonChanged();
+
+    QUrl url(QStringLiteral("https://api.open-meteo.com/v1/forecast"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("latitude"), QString::number(loc.latitude, 'f', 4));
+    q.addQueryItem(QStringLiteral("longitude"), QString::number(loc.longitude, 'f', 4));
+    q.addQueryItem(QStringLiteral("hourly"), QStringLiteral("temperature_2m,precipitation"));
+    q.addQueryItem(QStringLiteral("forecast_days"), QStringLiteral("3"));
+    q.addQueryItem(QStringLiteral("timezone"), QStringLiteral("auto"));
+    q.addQueryItem(QStringLiteral("models"),
+                   QStringLiteral("ecmwf_ifs025,gfs_seamless,icon_seamless,meteofrance_seamless,gem_seamless"));
+    url.setQuery(q);
+
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+    QNetworkReply *reply = m_nam->get(req);
+    const QString locId = loc.id;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, locId]() {
+        reply->deleteLater();
+        m_modelComparisonLoading = false;
+        if (m_settings->activeLocation().id != locId) {
+            Q_EMIT modelComparisonChanged();
+            return;
+        }
+        if (reply->error() == QNetworkReply::NoError) {
+            m_modelComparisonData = parseModelComparisonJson(
+                reply->readAll(), m_settings->isImperial(), m_settings->use12HourClock());
+        }
+        Q_EMIT modelComparisonChanged();
+    });
+}
+
+QVariantList WeatherController::parseEcccAlertsJson(
+    const QByteArray &jsonData, const QString &fallbackArea, bool use12h)
+{
+    QVariantList alerts;
+    const QJsonDocument doc = QJsonDocument::fromJson(jsonData);
+    const QJsonArray features = doc.object().value(QStringLiteral("features")).toArray();
+    QSet<QString> seen;
+    for (const QJsonValue &fv : features) {
+        const QJsonObject fobj = fv.toObject();
+        const QJsonObject props = fobj.value(QStringLiteral("properties")).toObject();
+        const QString id = fobj.value(QStringLiteral("id")).toString();
+        QString event = props.value(QStringLiteral("alert_name_en")).toString().trimmed();
+        if (event.isEmpty()) {
+            event = props.value(QStringLiteral("alert_short_name_en")).toString().trimmed();
+        }
+        if (event.isEmpty()) {
+            continue;
+        }
+        event[0] = event[0].toUpper();
+
+        const QString alertType = props.value(QStringLiteral("alert_type")).toString().toLower();
+        QString severity = QStringLiteral("Moderate");
+        if (alertType == QStringLiteral("warning")) {
+            severity = QStringLiteral("Severe");
+        } else if (alertType == QStringLiteral("watch")) {
+            severity = QStringLiteral("Moderate");
+        } else if (alertType == QStringLiteral("advisory") || alertType == QStringLiteral("statement")) {
+            severity = QStringLiteral("Minor");
+        }
+
+        const QString area = props.value(QStringLiteral("area_name_en")).toString(
+            props.value(QStringLiteral("feature_name_en")).toString(fallbackArea));
+        const QString dedup = event + QLatin1Char('|') + area;
+        if (seen.contains(dedup)) {
+            continue;
+        }
+        seen.insert(dedup);
+
+        const QDateTime expires = QDateTime::fromString(
+            props.value(QStringLiteral("expiration_datetime")).toString(), Qt::ISODate);
+        const QString expLabel = expires.isValid()
+            ? (expires.toLocalTime().toString(QStringLiteral("ddd "))
+               + WeatherUtils::formatClock(expires.toLocalTime(), use12h, true))
+            : QString();
+
+        alerts.append(QVariantMap{
+            {QStringLiteral("id"), id},
+            {QStringLiteral("event"), event},
+            {QStringLiteral("severity"), severity},
+            {QStringLiteral("headline"), event},
+            {QStringLiteral("area"), area},
+            {QStringLiteral("expiresLabel"), expLabel},
+            {QStringLiteral("description"), props.value(QStringLiteral("alert_text_en")).toString().trimmed().left(600)},
+            {QStringLiteral("source"), QStringLiteral("Environment Canada")},
+        });
+        if (alerts.size() >= 6) {
+            break;
+        }
+    }
+    return alerts;
 }
 
 void WeatherController::sendDesktopNotification(const QString &title, const QString &body, bool urgent)
@@ -938,7 +1326,53 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
         return;
     }
 
-    // 2. Official Meteoalarm / EUMETNET CAP Atom feeds for European countries
+    // 2. Official Environment and Climate Change Canada (ECCC) MSC GeoMet Alerts API
+    if (cc == QStringLiteral("CA")) {
+        const double dLat = 0.05;
+        const double dLon = 0.08;
+        const QUrl url(QStringLiteral("https://api.weather.gc.ca/collections/weather-alerts/items"
+                                      "?f=json&skipGeometry=true&limit=6&bbox=%1,%2,%3,%4")
+                           .arg(location.longitude - dLon, 0, 'f', 4)
+                           .arg(location.latitude - dLat, 0, 'f', 4)
+                           .arg(location.longitude + dLon, 0, 'f', 4)
+                           .arg(location.latitude + dLat, 0, 'f', 4));
+        QNetworkRequest req(url);
+        req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+        QNetworkReply *reply = m_nam->get(req);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, locId, locName = location.name]() {
+            reply->deleteLater();
+            if (m_settings->activeLocation().id != locId) {
+                return;
+            }
+            if (reply->error() != QNetworkReply::NoError) {
+                if (!m_activeAlerts.isEmpty()) {
+                    m_activeAlerts.clear();
+                    Q_EMIT alertsChanged();
+                }
+                return;
+            }
+            const QVariantList alerts = parseEcccAlertsJson(
+                reply->readAll(), locName, m_settings->use12HourClock());
+            for (const QVariant &v : alerts) {
+                const QVariantMap item = v.toMap();
+                const QString sev = item.value(QStringLiteral("severity")).toString();
+                const QString id = item.value(QStringLiteral("id")).toString();
+                if ((sev == QStringLiteral("Extreme") || sev == QStringLiteral("Severe"))
+                    && !id.isEmpty() && !m_notifiedAlertIds.contains(id)) {
+                    m_notifiedAlertIds.insert(id);
+                    sendDesktopNotification(
+                        QStringLiteral("%1 — %2").arg(locName, item.value(QStringLiteral("event")).toString()),
+                        item.value(QStringLiteral("headline")).toString(),
+                        sev == QStringLiteral("Extreme"));
+                }
+            }
+            m_activeAlerts = alerts;
+            Q_EMIT alertsChanged();
+        });
+        return;
+    }
+
+    // 3. Official Meteoalarm / EUMETNET CAP Atom feeds for European countries
     static const QHash<QString, QString> meteoalarmSlugs = {
         {QStringLiteral("AT"), QStringLiteral("austria")},
         {QStringLiteral("BE"), QStringLiteral("belgium")},
@@ -1373,13 +1807,13 @@ QString WeatherController::lastUpdatedLabel() const
     if (!m_current.valid || !m_current.updatedAt.isValid()) {
         return QStringLiteral("Not updated");
     }
-    return m_current.updatedAt.toString(QStringLiteral("HH:mm"));
+    return WeatherUtils::formatClock(m_current.updatedAt, m_settings->use12HourClock(), true);
 }
 
 QString WeatherController::todaySunrise() const
 {
     if (!m_dailyModel->items().isEmpty() && m_dailyModel->items().first().sunrise.isValid()) {
-        return m_dailyModel->items().first().sunrise.toString(QStringLiteral("HH:mm"));
+        return WeatherUtils::formatClock(m_dailyModel->items().first().sunrise, m_settings->use12HourClock(), true);
     }
     return QStringLiteral("--:--");
 }
@@ -1387,7 +1821,7 @@ QString WeatherController::todaySunrise() const
 QString WeatherController::todaySunset() const
 {
     if (!m_dailyModel->items().isEmpty() && m_dailyModel->items().first().sunset.isValid()) {
-        return m_dailyModel->items().first().sunset.toString(QStringLiteral("HH:mm"));
+        return WeatherUtils::formatClock(m_dailyModel->items().first().sunset, m_settings->use12HourClock(), true);
     }
     return QStringLiteral("--:--");
 }
@@ -1440,10 +1874,82 @@ QVariantList WeatherController::hourlyChartLabels() const
     QVariantList list;
     const auto &items = m_hourlyModel->items();
     const int n = std::min<int>(static_cast<int>(items.size()), 24);
+    const bool use12h = m_settings->use12HourClock();
     list.reserve(n);
     for (int i = 0; i < n; ++i) {
         list.append(i == 0 ? QStringLiteral("Now")
-                           : items.at(i).timestamp.toString(QStringLiteral("HH:00")));
+                           : WeatherUtils::formatClock(items.at(i).timestamp, use12h, false));
+    }
+    return list;
+}
+
+QVariantList WeatherController::hourlyChartSeries() const
+{
+    QVariantList list;
+    const auto &items = m_hourlyModel->items();
+    const auto &days = m_dailyModel->items();
+    const int n = std::min<int>(static_cast<int>(items.size()), 48);
+    const bool imp = m_settings->isImperial();
+    const bool use12h = m_settings->use12HourClock();
+    list.reserve(n);
+
+    // Map date -> sunrise/sunset formatted strings for exact markers
+    QHash<QDate, QString> sunrises;
+    QHash<QDate, QString> sunsets;
+    for (const DailyForecast &d : days) {
+        if (d.sunrise.isValid()) {
+            sunrises.insert(d.date, WeatherUtils::formatClock(d.sunrise, use12h, true));
+        }
+        if (d.sunset.isValid()) {
+            sunsets.insert(d.date, WeatherUtils::formatClock(d.sunset, use12h, true));
+        }
+    }
+
+    for (int i = 0; i < n; ++i) {
+        const HourlyForecast &h = items.at(i);
+        const double temp = imp ? WeatherUtils::celsiusToFahrenheit(h.temperatureC) : h.temperatureC;
+        const double feels = imp ? WeatherUtils::celsiusToFahrenheit(h.feelsLikeC) : h.feelsLikeC;
+        const double wind = imp ? WeatherUtils::kmhToMph(h.windSpeedKmh) : h.windSpeedKmh;
+        const double gust = imp ? WeatherUtils::kmhToMph(h.windGustsKmh) : h.windGustsKmh;
+        const double precip = imp ? WeatherUtils::mmToInches(h.precipitationMm) : h.precipitationMm;
+        const double press = imp ? WeatherUtils::hpaToInHg(h.pressureHpa) : h.pressureHpa;
+
+        bool isSunrise = false;
+        bool isSunset = false;
+        if (i > 0) {
+            const bool prevDay = items.at(i - 1).isDay;
+            if (!prevDay && h.isDay) {
+                isSunrise = true;
+            } else if (prevDay && !h.isDay) {
+                isSunset = true;
+            }
+        }
+
+        const QDate d = h.timestamp.date();
+        const QString fullTime = h.timestamp.isValid()
+            ? (h.timestamp.toString(QStringLiteral("ddd ")) + WeatherUtils::formatClock(h.timestamp, use12h, true))
+            : QString();
+
+        list.append(QVariantMap{
+            {QStringLiteral("timeLabel"), i == 0 ? QStringLiteral("Now")
+                                                 : WeatherUtils::formatClock(h.timestamp, use12h, false)},
+            {QStringLiteral("fullTimeLabel"), fullTime},
+            {QStringLiteral("temp"), std::round(temp * 10.0) / 10.0},
+            {QStringLiteral("feelsLike"), std::round(feels * 10.0) / 10.0},
+            {QStringLiteral("precipProb"), h.precipitationProb},
+            {QStringLiteral("precipAmount"), std::round(precip * 100.0) / 100.0},
+            {QStringLiteral("precipType"), WeatherUtils::precipType(h.wmoCode, h.temperatureC)},
+            {QStringLiteral("windSpeed"), std::round(wind * 10.0) / 10.0},
+            {QStringLiteral("windGust"), std::round(gust * 10.0) / 10.0},
+            {QStringLiteral("windDirDeg"), h.windDirectionDeg},
+            {QStringLiteral("windCompass"), WeatherUtils::windCompassDirection(h.windDirectionDeg)},
+            {QStringLiteral("pressure"), std::round(press * 100.0) / 100.0},
+            {QStringLiteral("isDay"), h.isDay},
+            {QStringLiteral("isSunrise"), isSunrise},
+            {QStringLiteral("isSunset"), isSunset},
+            {QStringLiteral("sunriseLabel"), sunrises.value(d)},
+            {QStringLiteral("sunsetLabel"), sunsets.value(d)},
+        });
     }
     return list;
 }
