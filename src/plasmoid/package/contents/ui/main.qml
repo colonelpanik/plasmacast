@@ -837,6 +837,24 @@ PlasmoidItem {
                                 }
 
                                 PlasmaComponents.ToolButton {
+                                    visible: weatherController.savedLocations.count > 1
+                                    icon.name: "arrow-up"
+                                    enabled: index > 0
+                                    onClicked: weatherController.moveLocation(index, index - 1)
+                                    PlasmaComponents.ToolTip.visible: hovered
+                                    PlasmaComponents.ToolTip.text: "Move up"
+                                }
+
+                                PlasmaComponents.ToolButton {
+                                    visible: weatherController.savedLocations.count > 1
+                                    icon.name: "arrow-down"
+                                    enabled: index < weatherController.savedLocations.count - 1
+                                    onClicked: weatherController.moveLocation(index, index + 1)
+                                    PlasmaComponents.ToolTip.visible: hovered
+                                    PlasmaComponents.ToolTip.text: "Move down"
+                                }
+
+                                PlasmaComponents.ToolButton {
                                     icon.name: "edit-delete"
                                     enabled: weatherController.savedLocations.count > 1
                                     onClicked: weatherController.removeLocation(index)

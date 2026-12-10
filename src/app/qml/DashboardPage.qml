@@ -2,8 +2,6 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.quickcharts as Charts
-import org.kde.quickcharts.controls as ChartControls
 import org.colonelpanik.plasmacast.core
 
 Kirigami.ScrollablePage {
@@ -17,6 +15,7 @@ Kirigami.ScrollablePage {
     property int expandedDayIndex: -1
     property bool alertsExpanded: false
     property bool aqiDetailsExpanded: false
+    property bool astronomyExpanded: false
 
     title: controller.activeLocation && controller.activeLocation.name !== ""
         ? controller.activeLocation.displayName
@@ -454,11 +453,22 @@ Kirigami.ScrollablePage {
                 title: "Daylight"
                 iconName: "weather-clear"
                 value: controller.todaySunrise + " / " + controller.todaySunset
-                subtitle: "Sunrise • Sunset"
+                subtitle: {
+                    const astro = controller.astronomyDetails
+                    return astro && astro.daylightDuration && astro.daylightDuration !== "--"
+                        ? (astro.daylightDuration + " • Golden hr")
+                        : "Sunrise • Sunset"
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.astronomyExpanded = !root.astronomyExpanded
+                }
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
-                title: "Moon Phase"
+                title: "Moon & Stargazing"
                 iconName: "weather-clear-night"
                 value: {
                     const s = controller.moonPhaseLabel || ""
@@ -466,12 +476,16 @@ Kirigami.ScrollablePage {
                     return idx > 0 ? s.slice(0, idx) : s
                 }
                 subtitle: {
-                    const s = controller.moonPhaseLabel || ""
-                    const idx = s.indexOf("(")
-                    if (idx > 0 && s.endsWith(")")) {
-                        return s.slice(idx + 1, s.length - 1) + " illuminated"
-                    }
-                    return "Lunar cycle"
+                    const astro = controller.astronomyDetails
+                    return astro && astro.stargazingSummary
+                        ? astro.stargazingSummary
+                        : "Lunar cycle"
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.astronomyExpanded = !root.astronomyExpanded
                 }
             }
         }
@@ -584,6 +598,104 @@ Kirigami.ScrollablePage {
                         visible: (aqiDrawer.aq.ragweed || -1) >= 0
                         QQC2.Label { text: "Ragweed"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
                         QQC2.Label { text: Number(aqiDrawer.aq.ragweed || 0).toFixed(0) + " gr/m³"; font.bold: true }
+                    }
+                }
+            }
+        }
+
+        // Expandable Astronomy, Golden Hour, Civil Twilight & Stargazing Breakdown
+        Rectangle {
+            id: astroDrawer
+            readonly property var astro: controller.astronomyDetails
+            visible: root.astronomyExpanded && Boolean(astro)
+            Layout.fillWidth: true
+            radius: 12
+            color: Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.72)
+            border.color: Qt.alpha("#fbbf24", 0.35)
+            implicitHeight: astroDrawerCol.implicitHeight + Kirigami.Units.largeSpacing * 2
+
+            ColumnLayout {
+                id: astroDrawerCol
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.smallSpacing
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Kirigami.Heading {
+                        level: 4
+                        text: "Golden Hour, Civil Twilight & Night Sky"
+                    }
+                    Item { Layout.fillWidth: true }
+                    QQC2.ToolButton {
+                        icon.name: "window-close"
+                        onClicked: root.astronomyExpanded = false
+                    }
+                }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: root.width > 760 ? 5 : 2
+                    columnSpacing: 14
+                    rowSpacing: 8
+
+                    ColumnLayout {
+                        spacing: 1
+                        QQC2.Label { text: "Daylight"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: astroDrawer.astro.daylightDuration || "--"; font.bold: true }
+                        QQC2.Label {
+                            visible: Boolean(astroDrawer.astro.daylightDelta)
+                            text: astroDrawer.astro.daylightDelta || ""
+                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                            opacity: 0.7
+                        }
+                    }
+                    ColumnLayout {
+                        spacing: 1
+                        QQC2.Label { text: "Morning Golden Hour"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: astroDrawer.astro.goldenHourAm || "--"; font.bold: true; color: "#fbbf24" }
+                        QQC2.Label {
+                            text: "Civil dawn " + (astroDrawer.astro.civilDawn || "--:--")
+                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                            opacity: 0.7
+                        }
+                    }
+                    ColumnLayout {
+                        spacing: 1
+                        QQC2.Label { text: "Evening Golden Hour"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label { text: astroDrawer.astro.goldenHourPm || "--"; font.bold: true; color: "#fb923c" }
+                        QQC2.Label {
+                            text: "Civil dusk " + (astroDrawer.astro.civilDusk || "--:--")
+                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                            opacity: 0.7
+                        }
+                    }
+                    ColumnLayout {
+                        spacing: 1
+                        QQC2.Label { text: "Lunar Phase"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label {
+                            text: (astroDrawer.astro.moonGlyph || "") + " " + (astroDrawer.astro.moonName || "")
+                            font.bold: true
+                        }
+                        QQC2.Label {
+                            text: (astroDrawer.astro.moonIllumination !== undefined ? astroDrawer.astro.moonIllumination : 0) + "% illuminated"
+                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                            opacity: 0.7
+                        }
+                    }
+                    ColumnLayout {
+                        spacing: 1
+                        QQC2.Label { text: "Stargazing Tonight"; font.pointSize: Kirigami.Theme.smallFont.pointSize; opacity: 0.65 }
+                        QQC2.Label {
+                            text: astroDrawer.astro.stargazingSummary || "--"
+                            font.bold: true
+                            color: (astroDrawer.astro.stargazingStars || 0) >= 4 ? "#4ade80" : Kirigami.Theme.textColor
+                        }
+                        QQC2.Label {
+                            text: (astroDrawer.astro.nightCloudCover !== undefined ? astroDrawer.astro.nightCloudCover : 0) + "% night clouds"
+                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                            opacity: 0.7
+                        }
                     }
                 }
             }

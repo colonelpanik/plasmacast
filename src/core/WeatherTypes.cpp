@@ -397,6 +397,141 @@ QString WeatherUtils::formatClock(const QDateTime &dt, bool use12h, bool include
         : dt.toString(QStringLiteral("HH:00"));
 }
 
+QVariantMap WeatherUtils::computeAstronomyDetails(double latitude,
+                                                  const QDateTime &sunrise,
+                                                  const QDateTime &sunset,
+                                                  const QDateTime &tomorrowSunrise,
+                                                  const QDateTime &tomorrowSunset,
+                                                  int nightCloudCover,
+                                                  int nightMaxPrecipProb,
+                                                  double visibilityKm,
+                                                  const QDateTime &nowUtc,
+                                                  bool use12h)
+{
+    QVariantMap out;
+    const int moonIllum = moonIlluminationPercent(nowUtc);
+    const QString moonName = moonPhaseName(nowUtc);
+    const QString moonGlyph = moonPhaseGlyph(nowUtc);
+
+    // Stargazing score (0..100 -> 1..5 stars)
+    double score = 100.0;
+    score -= 0.85 * qBound(0, nightCloudCover, 100);
+    score -= 0.22 * qBound(0, moonIllum, 100);
+    if (visibilityKm < 10.0) {
+        score -= (10.0 - qMax(0.0, visibilityKm)) * 2.5;
+    }
+    if (nightMaxPrecipProb >= 40) {
+        score -= 25.0;
+    }
+    const int clampedScore = qBound(0, qRound(score), 100);
+    int stars = 1;
+    QString rating = QStringLiteral("Overcast");
+    if (clampedScore >= 80) {
+        stars = 5;
+        rating = QStringLiteral("Excellent");
+    } else if (clampedScore >= 62) {
+        stars = 4;
+        rating = QStringLiteral("Good");
+    } else if (clampedScore >= 42) {
+        stars = 3;
+        rating = QStringLiteral("Fair");
+    } else if (clampedScore >= 22) {
+        stars = 2;
+        rating = QStringLiteral("Poor");
+    }
+    const QString starGlyphs = QString(stars, QChar(0x2605)) + QString(5 - stars, QChar(0x2606));
+
+    out.insert(QStringLiteral("valid"), sunrise.isValid() && sunset.isValid());
+    out.insert(QStringLiteral("moonName"), moonName);
+    out.insert(QStringLiteral("moonGlyph"), moonGlyph);
+    out.insert(QStringLiteral("moonIllumination"), moonIllum);
+    out.insert(QStringLiteral("stargazingScore"), clampedScore);
+    out.insert(QStringLiteral("stargazingStars"), stars);
+    out.insert(QStringLiteral("stargazingStarGlyphs"), starGlyphs);
+    out.insert(QStringLiteral("stargazingRating"), rating);
+    out.insert(QStringLiteral("stargazingSummary"), QStringLiteral("%1 %2").arg(starGlyphs, rating));
+    out.insert(QStringLiteral("nightCloudCover"), qBound(0, nightCloudCover, 100));
+
+    if (!sunrise.isValid() || !sunset.isValid()) {
+        out.insert(QStringLiteral("daylightDuration"), QStringLiteral("--"));
+        out.insert(QStringLiteral("daylightDelta"), QString());
+        out.insert(QStringLiteral("civilDawn"), QStringLiteral("--:--"));
+        out.insert(QStringLiteral("civilDusk"), QStringLiteral("--:--"));
+        out.insert(QStringLiteral("goldenHourAm"), QStringLiteral("--"));
+        out.insert(QStringLiteral("goldenHourPm"), QStringLiteral("--"));
+        return out;
+    }
+
+    const qint64 daySecs = qMax<qint64>(0, sunrise.secsTo(sunset));
+    const int dayHours = static_cast<int>(daySecs / 3600);
+    const int dayMins = static_cast<int>((daySecs % 3600) / 60);
+    out.insert(QStringLiteral("daylightDuration"), QStringLiteral("%1h %2m").arg(dayHours).arg(dayMins));
+
+    QString deltaStr;
+    if (tomorrowSunrise.isValid() && tomorrowSunset.isValid()) {
+        const qint64 tomSecs = qMax<qint64>(0, tomorrowSunrise.secsTo(tomorrowSunset));
+        const int diffMins = qRound(static_cast<double>(tomSecs - daySecs) / 60.0);
+        if (diffMins > 0) {
+            deltaStr = QStringLiteral("+%1m tomorrow").arg(diffMins);
+        } else if (diffMins < 0) {
+            deltaStr = QStringLiteral("%1m tomorrow").arg(diffMins);
+        } else {
+            deltaStr = QStringLiteral("Same tomorrow");
+        }
+    }
+    out.insert(QStringLiteral("daylightDelta"), deltaStr);
+
+    // Solar noon midpoint & NOAA solar declination hour-angle calculation
+    const QDateTime solarNoon = sunrise.addSecs(daySecs / 2);
+    const int dayOfYear = sunrise.date().dayOfYear();
+    const double declRad = qDegreesToRadians(23.44 * std::sin(2.0 * M_PI * (dayOfYear - 81) / 365.0));
+    const double latRad = qDegreesToRadians(qBound(-89.0, latitude, 89.0));
+    const double denom = std::cos(latRad) * std::cos(declRad);
+
+    auto halfDaySecsForElevation = [&](double elevDeg, qint64 fallbackSecs) -> qint64 {
+        if (std::abs(denom) < 1e-6) {
+            return fallbackSecs;
+        }
+        const double cosH = (std::sin(qDegreesToRadians(elevDeg)) - std::sin(latRad) * std::sin(declRad)) / denom;
+        if (cosH >= 1.0) {
+            return 0; // Sun never reaches this elevation (e.g. +6° in high-latitude winter)
+        }
+        if (cosH <= -1.0) {
+            return 12LL * 3600; // Sun stays above this elevation all night (polar summer)
+        }
+        const double hourAngleDeg = qRadiansToDegrees(std::acos(cosH));
+        return qRound64((hourAngleDeg / 15.0) * 3600.0);
+    };
+
+    const qint64 halfDayActual = daySecs / 2;
+    const qint64 civilHalf = qMax(halfDayActual + 1200, halfDaySecsForElevation(-6.0, halfDayActual + 2100));
+    const qint64 goldenHalf = halfDaySecsForElevation(6.0, qMax<qint64>(0, halfDayActual - 2400));
+
+    const QDateTime civilDawn = solarNoon.addSecs(-civilHalf);
+    const QDateTime civilDusk = solarNoon.addSecs(civilHalf);
+    out.insert(QStringLiteral("civilDawn"), formatClock(civilDawn, use12h, true));
+    out.insert(QStringLiteral("civilDusk"), formatClock(civilDusk, use12h, true));
+
+    if (goldenHalf <= 0 || goldenHalf >= halfDayActual) {
+        // High-latitude winter: sun stays below +6° all day -> continuous low-sun golden light
+        const QString allDay = QStringLiteral("%1 – %2")
+            .arg(formatClock(sunrise, use12h, true), formatClock(sunset, use12h, true));
+        out.insert(QStringLiteral("goldenHourAm"), allDay);
+        out.insert(QStringLiteral("goldenHourPm"), QStringLiteral("All daylight (low sun)"));
+    } else {
+        const QDateTime amEnd = solarNoon.addSecs(-goldenHalf);
+        const QDateTime pmStart = solarNoon.addSecs(goldenHalf);
+        out.insert(QStringLiteral("goldenHourAm"),
+                   QStringLiteral("%1 – %2").arg(formatClock(sunrise, use12h, true),
+                                                 formatClock(amEnd, use12h, true)));
+        out.insert(QStringLiteral("goldenHourPm"),
+                   QStringLiteral("%1 – %2").arg(formatClock(pmStart, use12h, true),
+                                                 formatClock(sunset, use12h, true)));
+    }
+
+    return out;
+}
+
 QJsonObject CurrentWeather::toJson() const
 {
     return QJsonObject{

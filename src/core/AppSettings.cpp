@@ -317,6 +317,28 @@ void AppSettings::removeLocation(int index)
     Q_EMIT locationsChanged();
 }
 
+bool AppSettings::moveLocation(int fromIndex, int toIndex)
+{
+    const int n = static_cast<int>(m_locations.size());
+    if (fromIndex < 0 || fromIndex >= n || toIndex < 0 || toIndex >= n || fromIndex == toIndex) {
+        return false;
+    }
+    const LocationInfo item = m_locations.takeAt(fromIndex);
+    m_locations.insert(toIndex, item);
+
+    if (m_activeLocationIndex == fromIndex) {
+        m_activeLocationIndex = toIndex;
+    } else if (fromIndex < m_activeLocationIndex && toIndex >= m_activeLocationIndex) {
+        --m_activeLocationIndex;
+    } else if (fromIndex > m_activeLocationIndex && toIndex <= m_activeLocationIndex) {
+        ++m_activeLocationIndex;
+    }
+
+    saveLocations();
+    Q_EMIT locationsChanged();
+    return true;
+}
+
 QString AppSettings::radarOverrideForLocation(const QString &locationId) const
 {
     if (locationId.isEmpty()) {

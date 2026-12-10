@@ -79,8 +79,7 @@ sudo apt install build-essential cmake ninja-build extra-cmake-modules gettext \
   qt6-base-dev qt6-declarative-dev qt6-webengine-dev qt6-webchannel-dev \
   libkf6coreaddons-dev libkf6config-dev libkf6i18n-dev libkf6iconthemes-dev \
   libkirigami-dev libkf6wallet-dev libkf6dbusaddons-dev libkf6package-dev \
-  libplasma-dev qml6-module-org-kde-quickcharts qml6-module-qtwebengine \
-  qml6-module-qtwebchannel
+  libplasma-dev qml6-module-qtwebengine qml6-module-qtwebchannel
 ```
 *(On KDE Neon, the KF6 dev packages use `kf6-*-dev` names instead of `libkf6*-dev`.)*
 
@@ -89,7 +88,7 @@ sudo apt install build-essential cmake ninja-build extra-cmake-modules gettext \
 sudo pacman -S --needed base-devel cmake ninja extra-cmake-modules \
   qt6-base qt6-declarative qt6-webengine qt6-webchannel \
   kirigami kcoreaddons kconfig ki18n kiconthemes kwallet kdbusaddons kpackage \
-  kquickcharts libplasma
+  libplasma
 ```
 
 **Fedora:**
@@ -98,7 +97,7 @@ sudo dnf install gcc-c++ cmake ninja-build extra-cmake-modules gettext \
   qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwebengine-devel qt6-qtwebchannel-devel \
   kf6-kcoreaddons-devel kf6-kconfig-devel kf6-ki18n-devel kf6-kiconthemes-devel \
   kf6-kirigami-devel kf6-kwallet-devel kf6-kdbusaddons-devel kf6-kpackage-devel \
-  kf6-kquickcharts libplasma-devel
+  libplasma-devel
 ```
 
 ## Quick Start

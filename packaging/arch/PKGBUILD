@@ -19,7 +19,6 @@ depends=(
   'kwallet'
   'kdbusaddons'
   'kpackage'
-  'kquickcharts'
   'libplasma'
 )
 makedepends=(

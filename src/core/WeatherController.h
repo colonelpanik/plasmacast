@@ -66,6 +66,7 @@ class WeatherController : public QObject {
     Q_PROPERTY(QVariantList lightningFrames READ lightningFrames NOTIFY radarSelectionChanged)
     Q_PROPERTY(QVariantList availableMapLayers READ availableMapLayers NOTIFY radarSelectionChanged)
     Q_PROPERTY(QString moonPhaseLabel READ moonPhaseLabel NOTIFY weatherChanged)
+    Q_PROPERTY(QVariantMap astronomyDetails READ astronomyDetails NOTIFY weatherChanged)
     Q_PROPERTY(QString nextPrecipSummary READ nextPrecipSummary NOTIFY weatherChanged)
     Q_PROPERTY(int currentUsAqi READ currentUsAqi NOTIFY aqiChanged)
     Q_PROPERTY(QString currentAqiCategory READ currentAqiCategory NOTIFY aqiChanged)
@@ -121,6 +122,7 @@ public:
     QVariantList lightningFrames() const;
     QVariantList availableMapLayers() const;
     QString moonPhaseLabel() const;
+    QVariantMap astronomyDetails() const;
     QString nextPrecipSummary() const;
     int currentUsAqi() const { return m_currentUsAqi; }
     QString currentAqiCategory() const;
@@ -147,6 +149,7 @@ public:
     Q_INVOKABLE void addLocation(const PlasmaCast::LocationInfo &location, bool makeActive = true);
     Q_INVOKABLE void addSearchResult(int searchIndex);
     Q_INVOKABLE void removeLocation(int index);
+    Q_INVOKABLE void moveLocation(int fromIndex, int toIndex);
     Q_INVOKABLE void selectLocation(int index);
     Q_INVOKABLE void cycleLocation(int delta);
     Q_INVOKABLE void detectCurrentLocation();

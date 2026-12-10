@@ -191,6 +191,22 @@ Kirigami.ScrollablePage {
                     }
 
                     QQC2.ToolButton {
+                        icon.name: "arrow-up"
+                        enabled: index > 0
+                        onClicked: controller.moveLocation(index, index - 1)
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Move city up"
+                    }
+
+                    QQC2.ToolButton {
+                        icon.name: "arrow-down"
+                        enabled: index < controller.savedLocations.count - 1
+                        onClicked: controller.moveLocation(index, index + 1)
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.text: "Move city down"
+                    }
+
+                    QQC2.ToolButton {
                         icon.name: "edit-delete"
                         enabled: controller.savedLocations.count > 1
                         onClicked: controller.removeLocation(index)

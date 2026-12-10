@@ -76,7 +76,7 @@ set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
 set(CPACK_DEBIAN_PACKAGE_SECTION "kde")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS
-    "qml6-module-org-kde-quickcharts, qml6-module-qtwebengine, qml6-module-qtwebchannel")
+    "qml6-module-qtwebengine, qml6-module-qtwebchannel")
 set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-or-later")
 set(CPACK_RPM_PACKAGE_GROUP "Applications/Internet")
 include(CPack)

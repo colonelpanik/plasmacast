@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QMetaType>
 #include <QString>
+#include <QVariantMap>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
 
@@ -163,6 +164,16 @@ public:
     static QString dewPointComfort(double dewPointC);
     static QString precipType(int wmoCode, double tempC);
     static QString formatClock(const QDateTime &dt, bool use12h, bool includeMinutes = true);
+    static QVariantMap computeAstronomyDetails(double latitude,
+                                               const QDateTime &sunrise,
+                                               const QDateTime &sunset,
+                                               const QDateTime &tomorrowSunrise,
+                                               const QDateTime &tomorrowSunset,
+                                               int nightCloudCover,
+                                               int nightMaxPrecipProb,
+                                               double visibilityKm,
+                                               const QDateTime &nowUtc,
+                                               bool use12h);
 };
 
 } // namespace PlasmaCast

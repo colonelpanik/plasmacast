@@ -75,6 +75,7 @@ public:
     void setActiveLocationIndex(int index);
     bool addLocation(const LocationInfo &location, bool makeActive = true);
     void removeLocation(int index);
+    bool moveLocation(int fromIndex, int toIndex);
 
     QString radarOverrideForLocation(const QString &locationId) const;
     void setRadarOverrideForLocation(const QString &locationId, const QString &source);

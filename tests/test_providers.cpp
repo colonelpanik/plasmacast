@@ -321,6 +321,34 @@ private Q_SLOTS:
         QCOMPARE(models.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("ECMWF"));
         QCOMPARE(models.at(1).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("GFS"));
     }
+
+    void testAstronomyGoldenHourAndStargazing()
+    {
+        // Mid-latitude equinox: clear New Moon night -> 5 stars Excellent
+        const QDateTime newMoonUtc(QDate(2000, 1, 6), QTime(18, 14), QTimeZone::utc());
+        const QDateTime sr(QDate(2026, 3, 21), QTime(6, 30));
+        const QDateTime ss(QDate(2026, 3, 21), QTime(18, 40));
+        const QDateTime tomSr(QDate(2026, 3, 22), QTime(6, 28));
+        const QDateTime tomSs(QDate(2026, 3, 22), QTime(18, 41));
+
+        const QVariantMap clearAstro = WeatherUtils::computeAstronomyDetails(
+            45.0, sr, ss, tomSr, tomSs, 5, 0, 20.0, newMoonUtc, false);
+        QVERIFY(clearAstro.value(QStringLiteral("valid")).toBool());
+        QCOMPARE(clearAstro.value(QStringLiteral("daylightDuration")).toString(), QStringLiteral("12h 10m"));
+        QCOMPARE(clearAstro.value(QStringLiteral("daylightDelta")).toString(), QStringLiteral("+3m tomorrow"));
+        QCOMPARE(clearAstro.value(QStringLiteral("stargazingStars")).toInt(), 5);
+        QCOMPARE(clearAstro.value(QStringLiteral("stargazingRating")).toString(), QStringLiteral("Excellent"));
+        QVERIFY(clearAstro.value(QStringLiteral("goldenHourAm")).toString().startsWith(QStringLiteral("06:30")));
+        QVERIFY(clearAstro.value(QStringLiteral("goldenHourPm")).toString().endsWith(QStringLiteral("18:40")));
+
+        // Overcast rainy night -> 1 star Overcast
+        const QVariantMap cloudyAstro = WeatherUtils::computeAstronomyDetails(
+            45.0, sr, ss, tomSr, tomSs, 100, 80, 4.0, newMoonUtc, true);
+        QCOMPARE(cloudyAstro.value(QStringLiteral("stargazingStars")).toInt(), 1);
+        QCOMPARE(cloudyAstro.value(QStringLiteral("stargazingRating")).toString(), QStringLiteral("Overcast"));
+        QVERIFY(cloudyAstro.value(QStringLiteral("civilDawn")).toString().contains(QStringLiteral("AM")));
+        QVERIFY(cloudyAstro.value(QStringLiteral("civilDusk")).toString().contains(QStringLiteral("PM")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestProviders)

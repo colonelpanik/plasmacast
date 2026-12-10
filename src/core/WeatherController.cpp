@@ -774,6 +774,11 @@ void WeatherController::removeLocation(int index)
     m_settings->removeLocation(index);
 }
 
+void WeatherController::moveLocation(int fromIndex, int toIndex)
+{
+    m_settings->moveLocation(fromIndex, toIndex);
+}
+
 void WeatherController::selectLocation(int index)
 {
     m_settings->setActiveLocationIndex(index);
@@ -797,6 +802,49 @@ QString WeatherController::moonPhaseLabel() const
         .arg(WeatherUtils::moonPhaseGlyph(nowUtc),
              WeatherUtils::moonPhaseName(nowUtc),
              QString::number(WeatherUtils::moonIlluminationPercent(nowUtc)));
+}
+
+QVariantMap WeatherController::astronomyDetails() const
+{
+    const auto &days = m_dailyModel->items();
+    const auto &hours = m_hourlyModel->items();
+    const LocationInfo loc = m_settings->activeLocation();
+
+    QDateTime sunrise, sunset, tomSunrise, tomSunset;
+    if (!days.isEmpty()) {
+        sunrise = days.at(0).sunrise;
+        sunset = days.at(0).sunset;
+    }
+    if (days.size() > 1) {
+        tomSunrise = days.at(1).sunrise;
+        tomSunset = days.at(1).sunset;
+    }
+
+    int nightCloudSum = 0;
+    int nightCount = 0;
+    int nightMaxPrecip = 0;
+    const int nHours = std::min<int>(static_cast<int>(hours.size()), 24);
+    for (int i = 0; i < nHours; ++i) {
+        if (!hours.at(i).isDay) {
+            nightCloudSum += hours.at(i).cloudCover;
+            nightMaxPrecip = std::max(nightMaxPrecip, hours.at(i).precipitationProb);
+            ++nightCount;
+        }
+    }
+    const int avgNightCloud = (nightCount > 0) ? qRound(static_cast<double>(nightCloudSum) / nightCount)
+                                               : m_current.cloudCover;
+
+    return WeatherUtils::computeAstronomyDetails(
+        loc.latitude,
+        sunrise,
+        sunset,
+        tomSunrise,
+        tomSunset,
+        avgNightCloud,
+        nightMaxPrecip,
+        m_current.visibilityKm,
+        QDateTime::currentDateTimeUtc(),
+        m_settings->use12HourClock());
 }
 
 QString WeatherController::nextPrecipSummary() const
