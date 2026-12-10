@@ -74,6 +74,12 @@ void OpenWeatherMapProvider::fetchWeather(
     connect(curReply, &QNetworkReply::finished, this, [curReply, state, sunrise, sunset, completeOne]() {
         curReply->deleteLater();
         if (curReply->error() != QNetworkReply::NoError) {
+            const int httpCode = curReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (httpCode == 401) {
+                completeOne(QStringLiteral(
+                    "OpenWeatherMap API key rejected (HTTP 401 — newly created keys can take up to 2 hours to activate)."));
+                return;
+            }
             completeOne(QStringLiteral("OpenWeatherMap error: %1").arg(curReply->errorString()));
             return;
         }
@@ -94,6 +100,12 @@ void OpenWeatherMapProvider::fetchWeather(
     connect(fcReply, &QNetworkReply::finished, this, [fcReply, state, completeOne]() {
         fcReply->deleteLater();
         if (fcReply->error() != QNetworkReply::NoError) {
+            const int httpCode = fcReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (httpCode == 401) {
+                completeOne(QStringLiteral(
+                    "OpenWeatherMap API key rejected (HTTP 401 — newly created keys can take up to 2 hours to activate)."));
+                return;
+            }
             completeOne(QStringLiteral("OpenWeatherMap forecast error: %1").arg(fcReply->errorString()));
             return;
         }
@@ -137,7 +149,8 @@ void OpenWeatherMapProvider::testApiKey(
             return;
         }
         if (httpCode == 401) {
-            callback(false, QStringLiteral("Invalid API key (HTTP 401 Unauthorized)."));
+            callback(false,
+                     QStringLiteral("Invalid or not-yet-active API key (HTTP 401). Note: new OWM keys can take up to 2 hours to activate."));
             return;
         }
         callback(false, QStringLiteral("Verification failed: %1").arg(reply->errorString()));
@@ -173,6 +186,7 @@ bool OpenWeatherMapProvider::parseCurrentJson(const QByteArray &data,
     const QJsonObject windObj = root.value(QStringLiteral("wind")).toObject();
     const QJsonObject cloudsObj = root.value(QStringLiteral("clouds")).toObject();
     const QJsonObject rainObj = root.value(QStringLiteral("rain")).toObject();
+    const QJsonObject snowObj = root.value(QStringLiteral("snow")).toObject();
     const QJsonObject sysObj = root.value(QStringLiteral("sys")).toObject();
 
     out.valid = true;
@@ -187,7 +201,8 @@ bool OpenWeatherMapProvider::parseCurrentJson(const QByteArray &data,
         * 3.6;
     out.windDirectionDeg = windObj.value(QStringLiteral("deg")).toInt();
     out.cloudCover = cloudsObj.value(QStringLiteral("all")).toInt();
-    out.precipitationMm = rainObj.value(QStringLiteral("1h")).toDouble(0.0);
+    out.precipitationMm = rainObj.value(QStringLiteral("1h")).toDouble(0.0)
+        + snowObj.value(QStringLiteral("1h")).toDouble(0.0);
     out.visibilityKm = root.value(QStringLiteral("visibility")).toDouble(10000.0) / 1000.0;
     out.wmoCode = WeatherUtils::owmConditionToWmo(owmId);
     out.isDay = !owmIcon.endsWith(QLatin1Char('n'));
@@ -259,14 +274,19 @@ bool OpenWeatherMapProvider::parseForecastJson(const QByteArray &data,
         const double precipMm = rainObj.value(QStringLiteral("3h")).toDouble()
             + snowObj.value(QStringLiteral("3h")).toDouble();
 
-        if (hourlyOut.size() < 24) {
+        if (hourlyOut.size() < 40) {
             HourlyForecast hf;
             hf.timestamp = dt;
             hf.temperatureC = tempC;
+            hf.feelsLikeC = mainObj.value(QStringLiteral("feels_like")).toDouble(tempC);
             hf.precipitationProb = pop;
             hf.precipitationMm = precipMm;
             hf.windSpeedKmh = windKmh;
+            hf.windGustsKmh = windObj.value(QStringLiteral("gust")).toDouble(
+                                  windObj.value(QStringLiteral("speed")).toDouble())
+                * 3.6;
             hf.windDirectionDeg = windObj.value(QStringLiteral("deg")).toInt();
+            hf.pressureHpa = mainObj.value(QStringLiteral("pressure")).toDouble(1013.25);
             hf.cloudCover = cloudsObj.value(QStringLiteral("all")).toInt();
             hf.wmoCode = wmo;
             hf.isDay = isDay;

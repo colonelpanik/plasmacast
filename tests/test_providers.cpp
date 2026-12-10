@@ -129,6 +129,32 @@ private Q_SLOTS:
         QCOMPARE(cw.conditionText, QStringLiteral("Moderate rain"));
         QVERIFY(sr.isValid());
         QVERIFY(ss.isValid());
+
+        // Also test 5-day/3-hour OWM forecast parsing (feelsLikeC, windGustsKmh, pressureHpa, snow)
+        const QByteArray fcSample = R"JSON({
+            "list": [
+                {
+                    "dt": 1765200000,
+                    "main": {"temp": -1.5, "feels_like": -6.2, "temp_min": -2.0, "temp_max": -1.0, "pressure": 1004},
+                    "weather": [{"id": 600, "description": "light snow", "icon": "13d"}],
+                    "clouds": {"all": 95},
+                    "wind": {"speed": 6.0, "deg": 200, "gust": 10.0},
+                    "pop": 0.65,
+                    "snow": {"3h": 1.8}
+                }
+            ]
+        })JSON";
+        QVector<HourlyForecast> owmHourly;
+        QVector<DailyForecast> owmDaily;
+        QVERIFY2(OpenWeatherMapProvider::parseForecastJson(fcSample, owmHourly, owmDaily, err),
+                 qPrintable(err));
+        QCOMPARE(owmHourly.size(), 1);
+        QCOMPARE(owmHourly.first().feelsLikeC, -6.2);
+        QCOMPARE(owmHourly.first().windGustsKmh, 36.0);
+        QCOMPARE(owmHourly.first().pressureHpa, 1004.0);
+        QCOMPARE(owmHourly.first().precipitationProb, 65);
+        QCOMPARE(owmHourly.first().precipitationMm, 1.8);
+        QCOMPARE(owmDaily.size(), 1);
     }
 
     void testGeocodingParsing()
