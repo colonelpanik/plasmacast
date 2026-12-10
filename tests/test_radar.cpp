@@ -78,6 +78,7 @@ private Q_SLOTS:
         QCOMPARE(gdpsSnow.size(), 24);
         QVERIFY(gdpsSnow.first().tileUrlTemplate.contains(QStringLiteral("GDPS_15km_Snow-Accum1h")));
         QVERIFY(gdpsSnow.first().tileUrlTemplate.contains(QStringLiteral("TIME=2026-12-08T15:00:00Z")));
+        QVERIFY(gdpsSnow.first().tileUrlTemplate.contains(QStringLiteral("WIDTH=256&HEIGHT=256")));
 
         const auto gdpsPress = RadarTimelineModel::buildGeoMetGdpsFrames(
             QStringLiteral("GDPS_15km_Pressure_MSL"),
@@ -85,7 +86,9 @@ private Q_SLOTS:
             {QStringLiteral("GDPS_15km_Pressure_MSL-Contour"), QStringLiteral("GDPS_15km_HighLowPressure_MSL")});
         QCOMPARE(gdpsPress.size(), 24);
         QCOMPARE(gdpsPress.first().extraTileUrlTemplates.size(), 2);
+        QVERIFY(gdpsPress.first().tileUrlTemplate.contains(QStringLiteral("WIDTH={width}&HEIGHT={height}")));
         QVERIFY(gdpsPress.first().extraTileUrlTemplates.first().contains(QStringLiteral("GDPS_15km_Pressure_MSL-Contour")));
+        QVERIFY(gdpsPress.first().extraTileUrlTemplates.first().contains(QStringLiteral("WIDTH={width}&HEIGHT={height}")));
     }
 
     void testAutoLocationDetection()

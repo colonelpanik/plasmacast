@@ -46,6 +46,13 @@ public:
                                                  double widthPx,
                                                  double heightPx);
 
+    Q_INVOKABLE static QVariantMap viewportWmsSpec(double centerLat,
+                                                   double centerLon,
+                                                   double zoom,
+                                                   double widthPx,
+                                                   double heightPx,
+                                                   int maxDimPx = 1024);
+
     static OverzoomTileSpec computeOverzoomTile(int z, int x, int y, int maxNativeZoom);
     static QString tileToBbox3857(int z, int x, int y);
 };

@@ -3,6 +3,8 @@
 
   const TILE_SIZE = 256;
   const MAX_LAT = 85.05112878;
+  const ORIGIN_SHIFT = 20037508.342789244;
+  const WORLD_SPAN = 2 * ORIGIN_SHIFT;
   const PARTICLE_COUNT = 1600;
 
   const container = document.getElementById("mapContainer");
@@ -45,6 +47,8 @@
     radarExtraTpls: [],
     lastReadyRadarTpl: "",
     lastReadyExtraTpls: [],
+    wmsView: null,
+    lastReadyWms: null,
     radarMaxZoom: 7,
     radarCooldownUntil: 0,
     radarConsecutiveErrors: 0,
@@ -70,6 +74,7 @@
 
   let bridge = null;
   let gridFetchTimer = null;
+  let wmsFetchTimer = null;
   let progressTimer = null;
   let zoomSaveTimer = null;
   const tileCache = new Map();
@@ -205,14 +210,144 @@
   }
 
   function tileToBbox3857(z, x, y) {
-    const originShift = 20037508.342789244;
-    const worldSpan = 2 * originShift;
-    const tileSpan = worldSpan / Math.pow(2, z);
-    const minX = -originShift + x * tileSpan;
+    const tileSpan = WORLD_SPAN / Math.pow(2, z);
+    const minX = -ORIGIN_SHIFT + x * tileSpan;
     const maxX = minX + tileSpan;
-    const maxY = originShift - y * tileSpan;
+    const maxY = ORIGIN_SHIFT - y * tileSpan;
     const minY = maxY - tileSpan;
     return minX.toFixed(3) + "," + minY.toFixed(3) + "," + maxX.toFixed(3) + "," + maxY.toFixed(3);
+  }
+
+  function isSingleImageWmsTemplate(tpl) {
+    return typeof tpl === "string"
+      && tpl.indexOf("{bbox3857}") !== -1
+      && tpl.indexOf("{width}") !== -1
+      && tpl.indexOf("{height}") !== -1;
+  }
+
+  function computeWmsView() {
+    if (state.width <= 0 || state.height <= 0) return null;
+    const scale = TILE_SIZE * Math.pow(2, state.zoom);
+    const mpp = WORLD_SPAN / scale;
+    const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+
+    // 22% overscan on each side so short pans glide at 60 FPS with zero refetching
+    const padX = Math.round(state.width * 0.22);
+    const padY = Math.round(state.height * 0.22);
+    const leftPx = c.x - state.width * 0.5 - padX;
+    const rightPx = c.x + state.width * 0.5 + padX;
+    const topPx = c.y - state.height * 0.5 - padY;
+    const bottomPx = c.y + state.height * 0.5 + padY;
+
+    let minX = -ORIGIN_SHIFT + (leftPx / scale) * WORLD_SPAN;
+    let maxX = -ORIGIN_SHIFT + (rightPx / scale) * WORLD_SPAN;
+    let maxY = ORIGIN_SHIFT - (topPx / scale) * WORLD_SPAN;
+    let minY = ORIGIN_SHIFT - (bottomPx / scale) * WORLD_SPAN;
+
+    minX = Math.max(-ORIGIN_SHIFT, Math.min(ORIGIN_SHIFT, minX));
+    maxX = Math.max(-ORIGIN_SHIFT, Math.min(ORIGIN_SHIFT, maxX));
+    minY = Math.max(-ORIGIN_SHIFT, Math.min(ORIGIN_SHIFT, minY));
+    maxY = Math.max(-ORIGIN_SHIFT, Math.min(ORIGIN_SHIFT, maxY));
+
+    if (maxX - minX < 100.0 || maxY - minY < 100.0) {
+      minX = -ORIGIN_SHIFT;
+      maxX = ORIGIN_SHIFT;
+      minY = -ORIGIN_SHIFT;
+      maxY = ORIGIN_SHIFT;
+    }
+
+    const rawW = (maxX - minX) / mpp;
+    const rawH = (maxY - minY) / mpp;
+    const maxDim = 1280;
+    const fit = Math.min(1.0, maxDim / Math.max(1.0, rawW, rawH));
+    const reqW = Math.max(64, Math.round(rawW * fit));
+    const reqH = Math.max(64, Math.round(rawH * fit));
+    const bbox = minX.toFixed(1) + "," + minY.toFixed(1) + "," + maxX.toFixed(1) + "," + maxY.toFixed(1);
+
+    return { minX, minY, maxX, maxY, reqW, reqH, zoom: state.zoom, bbox };
+  }
+
+  function wmsViewCoversViewport(view) {
+    if (!view || state.width <= 0 || state.height <= 0) return false;
+    if (Math.abs(state.zoom - view.zoom) >= 0.35) return false;
+    const scale = TILE_SIZE * Math.pow(2, state.zoom);
+    const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+    const visMinX = Math.max(-ORIGIN_SHIFT, -ORIGIN_SHIFT + ((c.x - state.width * 0.5) / scale) * WORLD_SPAN);
+    const visMaxX = Math.min(ORIGIN_SHIFT, -ORIGIN_SHIFT + ((c.x + state.width * 0.5) / scale) * WORLD_SPAN);
+    const visMaxY = Math.min(ORIGIN_SHIFT, ORIGIN_SHIFT - ((c.y - state.height * 0.5) / scale) * WORLD_SPAN);
+    const visMinY = Math.max(-ORIGIN_SHIFT, ORIGIN_SHIFT - ((c.y + state.height * 0.5) / scale) * WORLD_SPAN);
+    return visMinX >= view.minX && visMaxX <= view.maxX && visMinY >= view.minY && visMaxY <= view.maxY;
+  }
+
+  function scheduleWmsViewRefresh(immediate) {
+    if (!isSingleImageWmsTemplate(state.radarTpl)) {
+      return;
+    }
+    clearTimeout(wmsFetchTimer);
+    if (immediate) {
+      state.wmsView = computeWmsView();
+      state.dirtyRadar = true;
+      scheduleProgressUpdate();
+      return;
+    }
+    if (wmsViewCoversViewport(state.wmsView)) {
+      return;
+    }
+    wmsFetchTimer = setTimeout(() => {
+      state.wmsView = computeWmsView();
+      state.dirtyRadar = true;
+      scheduleProgressUpdate();
+    }, 200);
+  }
+
+  function resolveWmsUrl(tpl, view) {
+    return tpl
+      .replace("{bbox3857}", view.bbox)
+      .replace("{width}", String(view.reqW))
+      .replace("{height}", String(view.reqH));
+  }
+
+  function drawSingleImageWmsLayer(ctx, tpl, view, opacity, clearFirst, onReady) {
+    if (!tpl || !view) {
+      if (clearFirst && ctx) {
+        ctx.clearRect(0, 0, state.width, state.height);
+      }
+      return true;
+    }
+    const url = resolveWmsUrl(tpl, view);
+    const entry = getTileImage(url, onReady, true);
+    if (clearFirst && ctx) {
+      ctx.clearRect(0, 0, state.width, state.height);
+    }
+    if (entry.loaded && entry.img && entry.img.naturalWidth > 0) {
+      if (ctx) {
+        const scale = TILE_SIZE * Math.pow(2, state.zoom);
+        const c = latLonToWorld(state.centerLat, state.centerLon, state.zoom);
+        const leftPx = c.x - state.width * 0.5;
+        const topPx = c.y - state.height * 0.5;
+        const wx0 = ((view.minX + ORIGIN_SHIFT) / WORLD_SPAN) * scale;
+        const wx1 = ((view.maxX + ORIGIN_SHIFT) / WORLD_SPAN) * scale;
+        const wy0 = ((ORIGIN_SHIFT - view.maxY) / WORLD_SPAN) * scale;
+        const wy1 = ((ORIGIN_SHIFT - view.minY) / WORLD_SPAN) * scale;
+        const baseDx = wx0 - leftPx;
+        const dy = wy0 - topPx;
+        const dw = Math.max(1, wx1 - wx0);
+        const dh = Math.max(1, wy1 - wy0);
+
+        ctx.save();
+        ctx.globalAlpha = opacity;
+        ctx.imageSmoothingEnabled = true;
+        for (let wrap = -1; wrap <= 1; wrap++) {
+          const dx = baseDx + wrap * scale;
+          if (dx + dw >= -2 && dx <= state.width + 2) {
+            ctx.drawImage(entry.img, dx, dy, dw, dh);
+          }
+        }
+        ctx.restore();
+      }
+      return true;
+    }
+    return !!entry.failed;
   }
 
   function resolveTileUrl(tpl, z, x, y) {
@@ -392,6 +527,18 @@
         if (frame.extraTileUrlTemplates[i]) tpls.push(frame.extraTileUrlTemplates[i]);
       }
     }
+    if (isSingleImageWmsTemplate(frame.tileUrlTemplate)) {
+      const view = state.wmsView || computeWmsView();
+      if (!view) return true;
+      for (let t = 0; t < tpls.length; t++) {
+        const url = resolveWmsUrl(tpls[t], view);
+        const entry = tileCache.get(url);
+        if (!entry || (!entry.loaded && !entry.failed)) {
+          return false;
+        }
+      }
+      return true;
+    }
     for (let t = 0; t < tpls.length; t++) {
       for (let k = 0; k < coords.length; k++) {
         const url = resolveTileUrl(tpls[t], coords[k][0], coords[k][1], coords[k][2]);
@@ -412,6 +559,17 @@
       for (let i = 0; i < frame.extraTileUrlTemplates.length; i++) {
         if (frame.extraTileUrlTemplates[i]) tpls.push(frame.extraTileUrlTemplates[i]);
       }
+    }
+    if (isSingleImageWmsTemplate(frame.tileUrlTemplate)) {
+      const view = state.wmsView || computeWmsView();
+      if (!view) return;
+      for (let t = 0; t < tpls.length; t++) {
+        const url = resolveWmsUrl(tpls[t], view);
+        if (!tileCache.has(url)) {
+          getTileImage(url, null, true);
+        }
+      }
+      return;
     }
     for (let t = 0; t < tpls.length; t++) {
       for (let k = 0; k < coords.length; k++) {
@@ -1332,6 +1490,7 @@
     }
     markAllDirty();
     scheduleGridFetch(false);
+    scheduleWmsViewRefresh(false);
     scheduleProgressUpdate();
     clearTimeout(zoomSaveTimer);
     zoomSaveTimer = setTimeout(() => {
@@ -1360,40 +1519,74 @@
       state.dirtyRadar = false;
       const usesTileOverlay = (state.layerKind === "radar" || state.layerKind === "overlay");
       if (state.mapVisible && usesTileOverlay && state.radarTpl) {
-        const ready = drawTileLayer(null, state.radarTpl, state.radarMaxZoom, state.radarOpacity, false, () => {
-          state.dirtyRadar = true;
-        }, false, true);
         const extras = Array.isArray(state.radarExtraTpls) ? state.radarExtraTpls : [];
-        let extrasReady = true;
-        for (let i = 0; i < extras.length; i++) {
-          if (!drawTileLayer(null, extras[i], state.radarMaxZoom, 1.0, false, () => {
-            state.dirtyRadar = true;
-          }, false, true)) {
-            extrasReady = false;
+        const extraAlpha = Math.min(1.0, state.radarOpacity + 0.25);
+
+        if (isSingleImageWmsTemplate(state.radarTpl)) {
+          if (!state.wmsView) {
+            state.wmsView = computeWmsView();
           }
-        }
-        const allReady = ready && extrasReady;
-        const switchingFrame = Boolean(state.lastReadyRadarTpl) && state.lastReadyRadarTpl !== state.radarTpl;
-        if (allReady || !switchingFrame) {
-          drawTileLayer(radarCtx, state.radarTpl, state.radarMaxZoom, state.radarOpacity, true, () => {
-            state.dirtyRadar = true;
-          }, false, true);
-          const extraAlpha = Math.min(1.0, state.radarOpacity + 0.25);
+          const view = state.wmsView;
+          const onReady = () => { state.dirtyRadar = true; };
+          const baseReady = drawSingleImageWmsLayer(null, state.radarTpl, view, state.radarOpacity, false, onReady);
+          let extrasReady = true;
           for (let i = 0; i < extras.length; i++) {
-            drawTileLayer(radarCtx, extras[i], state.radarMaxZoom, extraAlpha, false, () => {
-              state.dirtyRadar = true;
-            }, false, true);
+            if (!drawSingleImageWmsLayer(null, extras[i], view, extraAlpha, false, onReady)) {
+              extrasReady = false;
+            }
           }
+          const allReady = baseReady && extrasReady;
           if (allReady) {
-            state.lastReadyRadarTpl = state.radarTpl;
-            state.lastReadyExtraTpls = extras.slice();
+            drawSingleImageWmsLayer(radarCtx, state.radarTpl, view, state.radarOpacity, true, onReady);
+            for (let i = 0; i < extras.length; i++) {
+              drawSingleImageWmsLayer(radarCtx, extras[i], view, extraAlpha, false, onReady);
+            }
+            state.lastReadyWms = { tpl: state.radarTpl, extraTpls: extras.slice(), view };
+          } else if (state.lastReadyWms) {
+            const prev = state.lastReadyWms;
+            drawSingleImageWmsLayer(radarCtx, prev.tpl, prev.view, state.radarOpacity, true, () => {});
+            for (let i = 0; i < prev.extraTpls.length; i++) {
+              drawSingleImageWmsLayer(radarCtx, prev.extraTpls[i], prev.view, extraAlpha, false, () => {});
+            }
+          } else {
+            drawSingleImageWmsLayer(radarCtx, state.radarTpl, view, state.radarOpacity, true, onReady);
+            for (let i = 0; i < extras.length; i++) {
+              drawSingleImageWmsLayer(radarCtx, extras[i], view, extraAlpha, false, onReady);
+            }
           }
         } else {
-          drawTileLayer(radarCtx, state.lastReadyRadarTpl, state.radarMaxZoom, state.radarOpacity, true, () => {}, false, true);
-          const prevExtras = Array.isArray(state.lastReadyExtraTpls) ? state.lastReadyExtraTpls : [];
-          const extraAlpha = Math.min(1.0, state.radarOpacity + 0.25);
-          for (let i = 0; i < prevExtras.length; i++) {
-            drawTileLayer(radarCtx, prevExtras[i], state.radarMaxZoom, extraAlpha, false, () => {}, false, true);
+          const ready = drawTileLayer(null, state.radarTpl, state.radarMaxZoom, state.radarOpacity, false, () => {
+            state.dirtyRadar = true;
+          }, false, true);
+          let extrasReady = true;
+          for (let i = 0; i < extras.length; i++) {
+            if (!drawTileLayer(null, extras[i], state.radarMaxZoom, 1.0, false, () => {
+              state.dirtyRadar = true;
+            }, false, true)) {
+              extrasReady = false;
+            }
+          }
+          const allReady = ready && extrasReady;
+          const switchingFrame = Boolean(state.lastReadyRadarTpl) && state.lastReadyRadarTpl !== state.radarTpl;
+          if (allReady || !switchingFrame) {
+            drawTileLayer(radarCtx, state.radarTpl, state.radarMaxZoom, state.radarOpacity, true, () => {
+              state.dirtyRadar = true;
+            }, false, true);
+            for (let i = 0; i < extras.length; i++) {
+              drawTileLayer(radarCtx, extras[i], state.radarMaxZoom, extraAlpha, false, () => {
+                state.dirtyRadar = true;
+              }, false, true);
+            }
+            if (allReady) {
+              state.lastReadyRadarTpl = state.radarTpl;
+              state.lastReadyExtraTpls = extras.slice();
+            }
+          } else {
+            drawTileLayer(radarCtx, state.lastReadyRadarTpl, state.radarMaxZoom, state.radarOpacity, true, () => {}, false, true);
+            const prevExtras = Array.isArray(state.lastReadyExtraTpls) ? state.lastReadyExtraTpls : [];
+            for (let i = 0; i < prevExtras.length; i++) {
+              drawTileLayer(radarCtx, prevExtras[i], state.radarMaxZoom, extraAlpha, false, () => {}, false, true);
+            }
           }
         }
       } else if (!state.mapVisible) {
@@ -1402,6 +1595,7 @@
         radarCtx.clearRect(0, 0, state.width, state.height);
         state.lastReadyRadarTpl = "";
         state.lastReadyExtraTpls = [];
+        state.lastReadyWms = null;
       }
     }
 
@@ -1485,6 +1679,7 @@
       return;
     }
     scheduleGridFetch(false);
+    scheduleWmsViewRefresh(false);
     scheduleProgressUpdate();
   });
 
@@ -1503,6 +1698,7 @@
     state.centerLon = nextCenter.lon;
     markAllDirty();
     scheduleGridFetch(false);
+    scheduleWmsViewRefresh(false);
     scheduleProgressUpdate();
     clearTimeout(zoomSaveTimer);
     zoomSaveTimer = setTimeout(() => {
@@ -1586,8 +1782,11 @@
         state.aqGridData = null;
         state.lastReadyRadarTpl = "";
         state.lastReadyExtraTpls = [];
+        state.wmsView = null;
+        state.lastReadyWms = null;
         markAllDirty();
         scheduleGridFetch(true);
+        scheduleWmsViewRefresh(true);
       });
 
       bridge.visualConfigChanged.connect((cfg) => {
@@ -1598,6 +1797,8 @@
         if (prevMode !== state.layerMode || prevAttr !== state.radarAttr) {
           state.lastReadyRadarTpl = "";
           state.lastReadyExtraTpls = [];
+          state.wmsView = null;
+          state.lastReadyWms = null;
           state.radarCooldownUntil = 0;
           state.radarConsecutiveErrors = 0;
         }
@@ -1614,6 +1815,8 @@
           state.radarConsecutiveErrors = 0;
           state.lastReadyRadarTpl = "";
           state.lastReadyExtraTpls = [];
+          state.wmsView = null;
+          state.lastReadyWms = null;
         }
         state.radarTpl = tpl;
         state.radarExtraTpls = Array.isArray(extraTpls) ? extraTpls : [];
@@ -1656,8 +1859,10 @@
       bridge.recenterRequested.connect(() => {
         state.centerLat = state.cityLat;
         state.centerLon = state.cityLon;
+        state.wmsView = null;
         markAllDirty();
         scheduleGridFetch(true);
+        scheduleWmsViewRefresh(true);
       });
 
       bridge.gridRefreshRequested.connect(() => {

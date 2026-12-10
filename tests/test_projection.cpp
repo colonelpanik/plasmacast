@@ -67,6 +67,20 @@ private Q_SLOTS:
         QVERIFY(parts.at(0).toDouble() < -20037500.0);
         QVERIFY(parts.at(2).toDouble() > 20037500.0);
     }
+
+    void testViewportWmsSpec()
+    {
+        const QVariantMap spec = MapProjection::viewportWmsSpec(60.17, 24.94, 6.0, 960, 640, 1024);
+        QVERIFY(!spec.isEmpty());
+        const QStringList parts = spec.value(QStringLiteral("bbox")).toString().split(QLatin1Char(','));
+        QCOMPARE(parts.size(), 4);
+        QVERIFY(parts.at(0).toDouble() < parts.at(2).toDouble());
+        QVERIFY(parts.at(1).toDouble() < parts.at(3).toDouble());
+        QCOMPARE(spec.value(QStringLiteral("reqWidth")).toInt(), 960);
+        QCOMPARE(spec.value(QStringLiteral("reqHeight")).toInt(), 640);
+        QVERIFY(std::abs(spec.value(QStringLiteral("screenWidth")).toDouble() - 960.0) < 1.0);
+        QVERIFY(std::abs(spec.value(QStringLiteral("screenHeight")).toDouble() - 640.0) < 1.0);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestProjection)

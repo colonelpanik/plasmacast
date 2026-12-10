@@ -844,13 +844,22 @@ QVector<RadarFrame> RadarTimelineModel::buildGeoMetGdpsFrames(const QString &wms
     const qint64 aligned = (secs / 3600) * 3600;
     const QDateTime startUtc = QDateTime::fromSecsSinceEpoch(aligned, QTimeZone::utc());
 
-    auto makeUrl = [](const QString &layer, const QString &iso) {
+    // Stacked vector contour/label layers (e.g. Pressure Isobars + H/L centers) are
+    // dynamically contoured by MapServer per GetMap BBOX. Requesting them as 256x256
+    // tiles creates visible grid gaps and mismatched contour lines at tile boundaries,
+    // so use dynamic {width}x{height} single-image viewport WMS for those layers.
+    const bool useSingleImageWms = !extraWmsLayers.isEmpty();
+
+    auto makeUrl = [useSingleImageWms](const QString &layer, const QString &iso) {
         return QStringLiteral(
                    "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0"
                    "&REQUEST=GetMap&LAYERS=%1&STYLES=&CRS=EPSG:3857"
-                   "&BBOX={bbox3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png"
+                   "&BBOX={bbox3857}&WIDTH=%3&HEIGHT=%4&FORMAT=image/png"
                    "&TRANSPARENT=TRUE&TIME=%2")
-            .arg(layer, iso);
+            .arg(layer,
+                 iso,
+                 useSingleImageWms ? QStringLiteral("{width}") : QStringLiteral("256"),
+                 useSingleImageWms ? QStringLiteral("{height}") : QStringLiteral("256"));
     };
 
     QVector<RadarFrame> frames;

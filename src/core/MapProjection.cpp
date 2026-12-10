@@ -118,6 +118,71 @@ QVariantList MapProjection::visibleTiles(double centerLat,
     return result;
 }
 
+QVariantMap MapProjection::viewportWmsSpec(double centerLat,
+                                           double centerLon,
+                                           double zoom,
+                                           double widthPx,
+                                           double heightPx,
+                                           int maxDimPx)
+{
+    if (widthPx <= 0.0 || heightPx <= 0.0) {
+        return {};
+    }
+
+    constexpr double kOriginShift = 20037508.342789244;
+    constexpr double kWorldSpan = 2.0 * kOriginShift;
+    const double worldScale = kTileSize * std::pow(2.0, zoom);
+    const double mpp = kWorldSpan / worldScale;
+
+    const QPointF centerPx = latLonToWorldPixel(centerLat, centerLon, zoom);
+    const double leftPx = centerPx.x() - widthPx * 0.5;
+    const double rightPx = centerPx.x() + widthPx * 0.5;
+    const double topPx = centerPx.y() - heightPx * 0.5;
+    const double bottomPx = centerPx.y() + heightPx * 0.5;
+
+    double minX = -kOriginShift + (leftPx / worldScale) * kWorldSpan;
+    double maxX = -kOriginShift + (rightPx / worldScale) * kWorldSpan;
+    double maxY = kOriginShift - (topPx / worldScale) * kWorldSpan;
+    double minY = kOriginShift - (bottomPx / worldScale) * kWorldSpan;
+
+    minX = std::clamp(minX, -kOriginShift, kOriginShift);
+    maxX = std::clamp(maxX, -kOriginShift, kOriginShift);
+    minY = std::clamp(minY, -kOriginShift, kOriginShift);
+    maxY = std::clamp(maxY, -kOriginShift, kOriginShift);
+
+    if (maxX - minX < 100.0 || maxY - minY < 100.0) {
+        return {};
+    }
+
+    const double screenX0 = (((minX + kOriginShift) / kWorldSpan) * worldScale) - leftPx;
+    const double screenX1 = (((maxX + kOriginShift) / kWorldSpan) * worldScale) - leftPx;
+    const double screenY0 = (((kOriginShift - maxY) / kWorldSpan) * worldScale) - topPx;
+    const double screenY1 = (((kOriginShift - minY) / kWorldSpan) * worldScale) - topPx;
+
+    const double rawW = (maxX - minX) / mpp;
+    const double rawH = (maxY - minY) / mpp;
+    const double cap = static_cast<double>(std::max(128, maxDimPx));
+    const double fit = std::min(1.0, cap / std::max({1.0, rawW, rawH}));
+    const int reqW = std::max(32, static_cast<int>(std::lround(rawW * fit)));
+    const int reqH = std::max(32, static_cast<int>(std::lround(rawH * fit)));
+
+    const QString bbox = QStringLiteral("%1,%2,%3,%4")
+                             .arg(minX, 0, 'f', 1)
+                             .arg(minY, 0, 'f', 1)
+                             .arg(maxX, 0, 'f', 1)
+                             .arg(maxY, 0, 'f', 1);
+
+    return QVariantMap{
+        {QStringLiteral("bbox"), bbox},
+        {QStringLiteral("reqWidth"), reqW},
+        {QStringLiteral("reqHeight"), reqH},
+        {QStringLiteral("screenX"), screenX0},
+        {QStringLiteral("screenY"), screenY0},
+        {QStringLiteral("screenWidth"), std::max(1.0, screenX1 - screenX0)},
+        {QStringLiteral("screenHeight"), std::max(1.0, screenY1 - screenY0)},
+    };
+}
+
 OverzoomTileSpec MapProjection::computeOverzoomTile(int z, int x, int y, int maxNativeZoom)
 {
     OverzoomTileSpec spec;

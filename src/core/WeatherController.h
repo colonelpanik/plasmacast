@@ -177,6 +177,7 @@ public:
     Q_INVOKABLE QString basemapOverlayUrlTemplate(bool isDarkUi) const;
     Q_INVOKABLE QString basemapAttribution(bool isDarkUi) const;
     Q_INVOKABLE QString tileImageUrl(const QString &urlTemplate, int z, int x, int y, int maxNativeZoom = 18) const;
+    Q_INVOKABLE QString wmsImageUrl(const QString &urlTemplate, const QString &bbox3857, int widthPx, int heightPx) const;
 
 Q_SIGNALS:
     void activeLocationChanged();

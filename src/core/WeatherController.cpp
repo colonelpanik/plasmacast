@@ -2135,4 +2135,21 @@ QString WeatherController::tileImageUrl(const QString &urlTemplate,
              encoded);
 }
 
+QString WeatherController::wmsImageUrl(const QString &urlTemplate,
+                                       const QString &bbox3857,
+                                       int widthPx,
+                                       int heightPx) const
+{
+    if (urlTemplate.isEmpty() || bbox3857.isEmpty() || widthPx <= 0 || heightPx <= 0) {
+        return {};
+    }
+    QString resolved = urlTemplate;
+    resolved.replace(QStringLiteral("{bbox3857}"), bbox3857);
+    resolved.replace(QStringLiteral("{width}"), QString::number(widthPx));
+    resolved.replace(QStringLiteral("{height}"), QString::number(heightPx));
+    const QString encoded = QString::fromLatin1(
+        resolved.toUtf8().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+    return QStringLiteral("image://plasmacasttiles/direct/%1").arg(encoded);
+}
+
 } // namespace PlasmaCast

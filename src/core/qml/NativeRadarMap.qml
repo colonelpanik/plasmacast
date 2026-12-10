@@ -44,9 +44,10 @@ Item {
         || effectiveLayerId === "gusts" || effectiveLayerId === "uv"
     readonly property bool isCanvasGridLayer: effectiveLayerId === "wind" || effectiveLayerId === "pollen"
     readonly property var activeOverlayFrame: {
-        // Bind to refresh tick and active location so tiles update automatically
+        // Bind to refresh tick, active location, and OWM toggle so tiles update automatically
         const _tick = root.overlayRefreshTick
         const _loc = root.controller ? root.controller.activeLocation : null
+        const _owm = root.controller && root.controller.settings ? root.controller.settings.useOwmMapOverlays : false
         if (!root.controller || root.effectiveLayerId === "radar" || root.isCanvasGridLayer) {
             return null
         }
@@ -89,6 +90,47 @@ Item {
             return controller && controller.radarModel ? controller.radarModel.opacity : 0.72
         }
         return controller && controller.settings ? controller.settings.lastMapOpacity : 0.76
+    }
+    readonly property bool isSingleImageOverlay: root.radarTpl.indexOf("{bbox3857}") !== -1
+        && root.radarTpl.indexOf("{width}") !== -1
+        && root.radarTpl.indexOf("{height}") !== -1
+    property var committedWmsSpec: ({})
+
+    function refreshCommittedWmsSpec() {
+        if (!visible || width <= 0 || height <= 0 || !isSingleImageOverlay) {
+            return
+        }
+        committedWmsSpec = MapProjection.viewportWmsSpec(centerLat, centerLon, zoomLevel, width, height, 1024)
+    }
+
+    function scheduleWmsSpecRefresh() {
+        if (!isSingleImageOverlay || !visible || width <= 0 || height <= 0) {
+            return
+        }
+        if (!committedWmsSpec || !committedWmsSpec.bbox) {
+            refreshCommittedWmsSpec()
+        } else {
+            wmsDebounceTimer.restart()
+        }
+    }
+
+    Timer {
+        id: wmsDebounceTimer
+        interval: 180
+        repeat: false
+        onTriggered: root.refreshCommittedWmsSpec()
+    }
+
+    onCenterLatChanged: scheduleWmsSpecRefresh()
+    onCenterLonChanged: scheduleWmsSpecRefresh()
+    onZoomLevelChanged: scheduleWmsSpecRefresh()
+    onWidthChanged: scheduleWmsSpecRefresh()
+    onHeightChanged: scheduleWmsSpecRefresh()
+    onVisibleChanged: scheduleWmsSpecRefresh()
+    onIsSingleImageOverlayChanged: {
+        if (isSingleImageOverlay) {
+            refreshCommittedWmsSpec()
+        }
     }
 
     readonly property var tiles: visible && width > 0 && height > 0
@@ -211,7 +253,7 @@ Item {
         visible: root.radarTpl !== ""
 
         Repeater {
-            model: root.tiles
+            model: !root.isSingleImageOverlay ? root.tiles : []
             delegate: Item {
                 id: radarTile
                 required property var modelData
@@ -250,6 +292,44 @@ Item {
                 }
             }
         }
+
+        // Seamless single-image viewport WMS overlay (used for Pressure & Isobars contours)
+        Item {
+            visible: root.isSingleImageOverlay && Boolean(root.committedWmsSpec && root.committedWmsSpec.bbox)
+            x: root.committedWmsSpec && root.committedWmsSpec.screenX !== undefined ? root.committedWmsSpec.screenX : 0
+            y: root.committedWmsSpec && root.committedWmsSpec.screenY !== undefined ? root.committedWmsSpec.screenY : 0
+            width: root.committedWmsSpec && root.committedWmsSpec.screenWidth !== undefined ? root.committedWmsSpec.screenWidth : parent.width
+            height: root.committedWmsSpec && root.committedWmsSpec.screenHeight !== undefined ? root.committedWmsSpec.screenHeight : parent.height
+
+            readonly property string targetSrc: root.isSingleImageOverlay && root.controller && root.committedWmsSpec && root.committedWmsSpec.bbox
+                ? root.controller.wmsImageUrl(root.radarTpl, root.committedWmsSpec.bbox, root.committedWmsSpec.reqWidth, root.committedWmsSpec.reqHeight)
+                : ""
+
+            Image {
+                id: wmsBackBuffer
+                anchors.fill: parent
+                asynchronous: true
+                cache: true
+                smooth: true
+                fillMode: Image.Stretch
+            }
+
+            Image {
+                id: wmsFrontBuffer
+                anchors.fill: parent
+                asynchronous: true
+                cache: true
+                smooth: true
+                fillMode: Image.Stretch
+                source: parent.targetSrc
+                opacity: status === Image.Ready ? 1.0 : 0.0
+                onStatusChanged: {
+                    if (status === Image.Ready) {
+                        wmsBackBuffer.source = source
+                    }
+                }
+            }
+        }
     }
 
     // Optional stacked overlay tiles (e.g., Pressure isobar contours & H/L centers)
@@ -262,7 +342,7 @@ Item {
             opacity: Math.min(1.0, root.radarOpacity + 0.25)
 
             Repeater {
-                model: root.tiles
+                model: !root.isSingleImageOverlay ? root.tiles : []
                 delegate: Image {
                     required property var modelData
                     x: Math.floor(modelData.screenX)
@@ -276,6 +356,43 @@ Item {
                     source: root.controller && extraLayerItem.modelData !== ""
                         ? root.controller.tileImageUrl(extraLayerItem.modelData, modelData.z, modelData.x, modelData.y, root.radarMaxZoom)
                         : ""
+                }
+            }
+
+            Item {
+                visible: root.isSingleImageOverlay && Boolean(root.committedWmsSpec && root.committedWmsSpec.bbox)
+                x: root.committedWmsSpec && root.committedWmsSpec.screenX !== undefined ? root.committedWmsSpec.screenX : 0
+                y: root.committedWmsSpec && root.committedWmsSpec.screenY !== undefined ? root.committedWmsSpec.screenY : 0
+                width: root.committedWmsSpec && root.committedWmsSpec.screenWidth !== undefined ? root.committedWmsSpec.screenWidth : parent.width
+                height: root.committedWmsSpec && root.committedWmsSpec.screenHeight !== undefined ? root.committedWmsSpec.screenHeight : parent.height
+
+                readonly property string targetSrc: root.isSingleImageOverlay && root.controller && extraLayerItem.modelData !== "" && root.committedWmsSpec && root.committedWmsSpec.bbox
+                    ? root.controller.wmsImageUrl(extraLayerItem.modelData, root.committedWmsSpec.bbox, root.committedWmsSpec.reqWidth, root.committedWmsSpec.reqHeight)
+                    : ""
+
+                Image {
+                    id: extraWmsBack
+                    anchors.fill: parent
+                    asynchronous: true
+                    cache: true
+                    smooth: true
+                    fillMode: Image.Stretch
+                }
+
+                Image {
+                    id: extraWmsFront
+                    anchors.fill: parent
+                    asynchronous: true
+                    cache: true
+                    smooth: true
+                    fillMode: Image.Stretch
+                    source: parent.targetSrc
+                    opacity: status === Image.Ready ? 1.0 : 0.0
+                    onStatusChanged: {
+                        if (status === Image.Ready) {
+                            extraWmsBack.source = source
+                        }
+                    }
                 }
             }
         }

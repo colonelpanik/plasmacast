@@ -315,8 +315,22 @@ TileEventNotifier *TileImageProvider::notifier()
 QQuickImageResponse *TileImageProvider::requestImageResponse(const QString &id,
                                                              const QSize & /*requestedSize*/)
 {
-    // Format: "<z>/<x>/<y>/<maxZoom>/<base64urlTemplate>"
+    // Format A (direct full URL, e.g. single-image viewport WMS): "direct/<base64urlFullUrl>"
+    // Format B (slippy tile): "<z>/<x>/<y>/<maxZoom>/<base64urlTemplate>"
     const QStringList parts = id.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (parts.size() >= 2 && parts.at(0) == QStringLiteral("direct")) {
+        const QString fullUrl = QString::fromUtf8(
+            QByteArray::fromBase64(parts.at(1).toLatin1(), QByteArray::Base64UrlEncoding));
+        if (fullUrl.isEmpty()
+            || (!fullUrl.startsWith(QStringLiteral("https://"))
+                && !fullUrl.startsWith(QStringLiteral("http://")))) {
+            return new TileImageResponse(m_nam, {}, 0, 0, 0, {}, {});
+        }
+        OverzoomTileSpec spec;
+        spec.isOverzoomed = false;
+        return new TileImageResponse(m_nam, {}, 0, 0, 0, fullUrl, spec);
+    }
+
     if (parts.size() < 5) {
         return new TileImageResponse(m_nam, {}, 0, 0, 0, {}, {});
     }
