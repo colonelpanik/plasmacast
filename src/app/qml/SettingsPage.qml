@@ -133,6 +133,14 @@ Kirigami.ScrollablePage {
             onActivated: controller.settings.radarSource = currentValue
         }
 
+        QQC2.CheckBox {
+            Kirigami.FormData.label: "OpenWeatherMap map overlays:"
+            text: "Use OpenWeatherMap tiles for Temperature, Clouds, Pressure & Rain maps (single live frame; requires API key)"
+            enabled: controller.hasOwmApiKey
+            checked: controller.settings.useOwmMapOverlays
+            onToggled: controller.settings.useOwmMapOverlays = checked
+        }
+
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: "Optional API Keys (Secure KWallet Storage)"

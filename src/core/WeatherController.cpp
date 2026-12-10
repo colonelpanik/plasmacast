@@ -314,6 +314,9 @@ QVariantList WeatherController::overlayFramesForLayer(const QString &layerId) co
     const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
     QVector<RadarFrame> frames;
 
+    const bool useOwm = m_settings->useOwmMapOverlays() && hasOwmApiKey();
+    const QString owmKey = m_secrets->openWeatherMapApiKey();
+
     if (layerId == QStringLiteral("lightning")) {
         frames = RadarTimelineModel::buildEumetsatLightningFrames(nowUtc);
     } else if (layerId == QStringLiteral("storms")) {
@@ -333,18 +336,26 @@ QVariantList WeatherController::overlayFramesForLayer(const QString &layerId) co
     } else if (layerId == QStringLiteral("snow")) {
         frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_Snow-Accum1h"), nowUtc);
     } else if (layerId == QStringLiteral("precip")) {
-        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_PrecipRate"), nowUtc);
+        frames = useOwm
+            ? RadarTimelineModel::buildOwmLayerFrames(QStringLiteral("precipitation_new"), owmKey, nowUtc)
+            : RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_PrecipRate"), nowUtc);
     } else if (layerId == QStringLiteral("pressure")) {
-        frames = RadarTimelineModel::buildGeoMetGdpsFrames(
-            QStringLiteral("GDPS_15km_Pressure_MSL"),
-            nowUtc,
-            {QStringLiteral("GDPS_15km_Pressure_MSL-Contour"), QStringLiteral("GDPS_15km_HighLowPressure_MSL")});
+        frames = useOwm
+            ? RadarTimelineModel::buildOwmLayerFrames(QStringLiteral("pressure_new"), owmKey, nowUtc)
+            : RadarTimelineModel::buildGeoMetGdpsFrames(
+                  QStringLiteral("GDPS_15km_Pressure_MSL"),
+                  nowUtc,
+                  {QStringLiteral("GDPS_15km_Pressure_MSL-Contour"), QStringLiteral("GDPS_15km_HighLowPressure_MSL")});
     } else if (layerId == QStringLiteral("humidity")) {
         frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_RelativeHumidity_2m"), nowUtc);
     } else if (layerId == QStringLiteral("temp")) {
-        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_AirTemp_2m"), nowUtc);
+        frames = useOwm
+            ? RadarTimelineModel::buildOwmLayerFrames(QStringLiteral("temp_new"), owmKey, nowUtc)
+            : RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_AirTemp_2m"), nowUtc);
     } else if (layerId == QStringLiteral("clouds")) {
-        frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_TotalCloudCover"), nowUtc);
+        frames = useOwm
+            ? RadarTimelineModel::buildOwmLayerFrames(QStringLiteral("clouds_new"), owmKey, nowUtc)
+            : RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_TotalCloudCover"), nowUtc);
     } else if (layerId == QStringLiteral("gusts")) {
         frames = RadarTimelineModel::buildGeoMetGdpsFrames(QStringLiteral("GDPS_15km_WindGust_10m"), nowUtc);
     } else if (layerId == QStringLiteral("uv")) {
@@ -379,6 +390,12 @@ QVariantList WeatherController::overlayFramesForLayer(const QString &layerId) co
 QString WeatherController::overlayAttributionForLayer(const QString &layerId) const
 {
     const LocationInfo loc = m_settings->activeLocation();
+    const bool useOwm = m_settings->useOwmMapOverlays() && hasOwmApiKey();
+    if (useOwm
+        && (layerId == QStringLiteral("precip") || layerId == QStringLiteral("pressure")
+            || layerId == QStringLiteral("temp") || layerId == QStringLiteral("clouds"))) {
+        return QStringLiteral("Map Overlay: OpenWeatherMap (Live)");
+    }
     if (layerId == QStringLiteral("snow") || layerId == QStringLiteral("precip")
         || layerId == QStringLiteral("pressure") || layerId == QStringLiteral("humidity")
         || layerId == QStringLiteral("temp") || layerId == QStringLiteral("clouds")

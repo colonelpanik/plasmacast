@@ -36,6 +36,7 @@ void AppSettings::loadFromConfig()
     m_radarSource = general.readEntry(QStringLiteral("radarSource"), QStringLiteral("auto"));
     m_owmMapLayer = general.readEntry(QStringLiteral("owmMapLayer"),
                                       QStringLiteral("precipitation_new"));
+    m_useOwmMapOverlays = general.readEntry(QStringLiteral("useOwmMapOverlays"), false);
     m_mapTheme = general.readEntry(QStringLiteral("mapTheme"), QStringLiteral("auto"));
     m_notificationsEnabled = general.readEntry(QStringLiteral("notificationsEnabled"), true);
     m_use12HourClock = general.readEntry(QStringLiteral("use12HourClock"), false);
@@ -110,6 +111,7 @@ void AppSettings::saveSettings()
     general.writeEntry(QStringLiteral("weatherProvider"), m_weatherProvider);
     general.writeEntry(QStringLiteral("radarSource"), m_radarSource);
     general.writeEntry(QStringLiteral("owmMapLayer"), m_owmMapLayer);
+    general.writeEntry(QStringLiteral("useOwmMapOverlays"), m_useOwmMapOverlays);
     general.writeEntry(QStringLiteral("mapTheme"), m_mapTheme);
     general.writeEntry(QStringLiteral("notificationsEnabled"), m_notificationsEnabled);
     general.writeEntry(QStringLiteral("use12HourClock"), m_use12HourClock);
@@ -189,6 +191,16 @@ void AppSettings::setOwmMapLayer(const QString &layer)
         return;
     }
     m_owmMapLayer = layer;
+    saveSettings();
+    Q_EMIT settingsChanged();
+}
+
+void AppSettings::setUseOwmMapOverlays(bool enabled)
+{
+    if (m_useOwmMapOverlays == enabled) {
+        return;
+    }
+    m_useOwmMapOverlays = enabled;
     saveSettings();
     Q_EMIT settingsChanged();
 }

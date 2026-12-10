@@ -22,6 +22,7 @@ class AppSettings : public QObject {
     Q_PROPERTY(QString weatherProvider READ weatherProvider WRITE setWeatherProvider NOTIFY settingsChanged)
     Q_PROPERTY(QString radarSource READ radarSource WRITE setRadarSource NOTIFY settingsChanged)
     Q_PROPERTY(QString owmMapLayer READ owmMapLayer WRITE setOwmMapLayer NOTIFY settingsChanged)
+    Q_PROPERTY(bool useOwmMapOverlays READ useOwmMapOverlays WRITE setUseOwmMapOverlays NOTIFY settingsChanged)
     Q_PROPERTY(QString mapTheme READ mapTheme WRITE setMapTheme NOTIFY settingsChanged)
     Q_PROPERTY(bool notificationsEnabled READ notificationsEnabled WRITE setNotificationsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool use12HourClock READ use12HourClock WRITE setUse12HourClock NOTIFY settingsChanged)
@@ -49,6 +50,9 @@ public:
 
     QString owmMapLayer() const { return m_owmMapLayer; }
     void setOwmMapLayer(const QString &layer);
+
+    bool useOwmMapOverlays() const { return m_useOwmMapOverlays; }
+    void setUseOwmMapOverlays(bool enabled);
 
     QString mapTheme() const { return m_mapTheme; }
     void setMapTheme(const QString &theme);
@@ -98,6 +102,7 @@ private:
     QString m_weatherProvider = QStringLiteral("open-meteo");
     QString m_radarSource = QStringLiteral("auto");
     QString m_owmMapLayer = QStringLiteral("precipitation_new");
+    bool m_useOwmMapOverlays = false;
     QString m_mapTheme = QStringLiteral("auto");
     bool m_notificationsEnabled = true;
     bool m_use12HourClock = false;

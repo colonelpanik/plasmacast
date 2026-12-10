@@ -294,7 +294,11 @@ Kirigami.Page {
                 ? root.overlayFramesList[root.overlayFrameIndex].extraTileUrlTemplates : []
             overlayMaxNativeZoom: root.overlayFramesList && root.overlayFrameIndex >= 0 && root.overlayFrameIndex < root.overlayFramesList.length
                 ? root.overlayFramesList[root.overlayFrameIndex].maxNativeZoom : 11
-            overlayAttribution: root.controller ? root.controller.overlayAttributionForLayer(root.activeLayer) : ""
+            overlayAttribution: {
+                const _owm = root.controller && root.controller.settings ? root.controller.settings.useOwmMapOverlays : false
+                const _frames = root.overlayFramesList
+                return root.controller ? root.controller.overlayAttributionForLayer(root.activeLayer) : ""
+            }
             animationFrames: root.isRadarLayer
                 ? (root.controller && root.controller.radarModel ? root.controller.radarModel.framesAsVariant : [])
                 : (root.isOverlayLayer ? root.overlayFramesList : [])
@@ -1431,6 +1435,8 @@ Kirigami.Page {
                     QQC2.Label {
                         text: {
                             if (!root.controller) return ""
+                            const _owm = root.controller.settings ? root.controller.settings.useOwmMapOverlays : false
+                            const _frames = root.overlayFramesList
                             const src = root.controller.overlayAttributionForLayer(root.activeLayer)
                             const base = root.controller.basemapAttribution(webMap.isDarkUi)
                             return src ? (src + " • " + base) : base

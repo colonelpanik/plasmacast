@@ -901,6 +901,8 @@ Item {
                         const r = root.controller.radarModel ? root.controller.radarModel.attribution : ""
                         return r ? (r + " • " + base) : base
                     }
+                    const _tick = root.overlayRefreshTick
+                    const _owm = root.controller.settings ? root.controller.settings.useOwmMapOverlays : false
                     const ov = root.controller.overlayAttributionForLayer(legendCol.activeLayer)
                     return ov ? (ov + " • " + base) : base
                 }
