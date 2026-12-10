@@ -834,8 +834,15 @@ QVariantMap WeatherController::astronomyDetails() const
     int nightCloudSum = 0;
     int nightCount = 0;
     int nightMaxPrecip = 0;
-    const int nHours = std::min<int>(static_cast<int>(hours.size()), 24);
-    for (int i = 0; i < nHours; ++i) {
+    const QDateTime startTs = !hours.isEmpty() ? hours.first().timestamp : QDateTime();
+    for (int i = 0; i < hours.size(); ++i) {
+        if (startTs.isValid() && hours.at(i).timestamp.isValid()) {
+            if (startTs.secsTo(hours.at(i).timestamp) > 24 * 3600) {
+                break;
+            }
+        } else if (i >= 24) {
+            break;
+        }
         if (!hours.at(i).isDay) {
             nightCloudSum += hours.at(i).cloudCover;
             nightMaxPrecip = std::max(nightMaxPrecip, hours.at(i).precipitationProb);
@@ -864,10 +871,18 @@ QString WeatherController::nextPrecipSummary() const
         return m_minutely15Summary;
     }
     const auto &items = m_hourlyModel->items();
-    const int limit = std::min<int>(static_cast<int>(items.size()), 7);
     const bool use12h = m_settings->use12HourClock();
-    for (int i = 0; i < limit; ++i) {
+    const QDateTime startTs = !items.isEmpty() ? items.first().timestamp : QDateTime();
+    for (int i = 0; i < items.size(); ++i) {
         const HourlyForecast &h = items.at(i);
+        const int hoursAway = (i == 0)
+            ? 0
+            : ((startTs.isValid() && h.timestamp.isValid())
+                   ? qMax(1, qRound(static_cast<double>(startTs.secsTo(h.timestamp)) / 3600.0))
+                   : i);
+        if (hoursAway > 6) {
+            break;
+        }
         if (h.precipitationProb >= 40 || h.precipitationMm >= 0.2) {
             const QString ptype = WeatherUtils::precipType(h.wmoCode, h.temperatureC);
             const QString kind = (ptype == QStringLiteral("snow"))
@@ -880,7 +895,7 @@ QString WeatherController::nextPrecipSummary() const
             }
             return QStringLiteral("%1 likely in ~%2h (%3, %4%)")
                 .arg(kind)
-                .arg(i)
+                .arg(hoursAway)
                 .arg(WeatherUtils::formatClock(h.timestamp, use12h, false))
                 .arg(h.precipitationProb);
         }
@@ -1958,10 +1973,13 @@ QVariantList WeatherController::hourlyChartSeries() const
     QVariantList list;
     const auto &items = m_hourlyModel->items();
     const auto &days = m_dailyModel->items();
-    const int n = std::min<int>(static_cast<int>(items.size()), 48);
+    if (items.isEmpty()) {
+        return list;
+    }
     const bool imp = m_settings->isImperial();
     const bool use12h = m_settings->use12HourClock();
-    list.reserve(n);
+    const QDateTime startTs = items.first().timestamp;
+    list.reserve(std::min<int>(static_cast<int>(items.size()), 49));
 
     // Map date -> sunrise/sunset formatted strings for exact markers
     QHash<QDate, QString> sunrises;
@@ -1975,8 +1993,18 @@ QVariantList WeatherController::hourlyChartSeries() const
         }
     }
 
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < items.size(); ++i) {
         const HourlyForecast &h = items.at(i);
+        // Filter by real elapsed hours so 3-hourly providers (OpenWeatherMap)
+        // cover exact 24h/48h windows instead of 3-day/5-day spans.
+        const double hoursFromStart = (i == 0)
+            ? 0.0
+            : ((startTs.isValid() && h.timestamp.isValid())
+                   ? (static_cast<double>(startTs.secsTo(h.timestamp)) / 3600.0)
+                   : static_cast<double>(i));
+        if (hoursFromStart > 48.01 || list.size() >= 49) {
+            break;
+        }
         const double temp = imp ? WeatherUtils::celsiusToFahrenheit(h.temperatureC) : h.temperatureC;
         const double feels = imp ? WeatherUtils::celsiusToFahrenheit(h.feelsLikeC) : h.feelsLikeC;
         const double wind = imp ? WeatherUtils::kmhToMph(h.windSpeedKmh) : h.windSpeedKmh;
@@ -2001,6 +2029,7 @@ QVariantList WeatherController::hourlyChartSeries() const
             : QString();
 
         list.append(QVariantMap{
+            {QStringLiteral("hoursFromStart"), hoursFromStart},
             {QStringLiteral("timeLabel"), i == 0 ? QStringLiteral("Now")
                                                  : WeatherUtils::formatClock(h.timestamp, use12h, false)},
             {QStringLiteral("fullTimeLabel"), fullTime},

@@ -18,7 +18,15 @@ Rectangle {
     readonly property var fullSeries: controller ? controller.hourlyChartSeries : []
     readonly property var series: {
         const arr = fullSeries || []
-        return arr.slice(0, Math.min(arr.length, spanHours))
+        if (arr.length === 0) return []
+        const out = []
+        for (let i = 0; i < arr.length; ++i) {
+            const hrs = (typeof arr[i].hoursFromStart === "number") ? arr[i].hoursFromStart : i
+            if (hrs <= spanHours + 0.01) {
+                out.push(arr[i])
+            }
+        }
+        return out
     }
 
     radius: 12
@@ -559,7 +567,7 @@ Rectangle {
                         ctx.stroke()
 
                         // Temperature labels along curve + precip type markers near bottom
-                        const lblStep = root.spanHours === 24 ? 3 : 6
+                        const lblStep = Math.max(1, Math.round(n / 8))
                         ctx.font = "600 11px system-ui, sans-serif"
                         ctx.textAlign = "center"
                         ctx.textBaseline = "bottom"
@@ -567,12 +575,13 @@ Rectangle {
                             ctx.fillStyle = textCol
                             ctx.fillText(Math.round(arr[i].temp) + "°", pts[i].x, Math.max(padT + 14, pts[i].y - 7))
                         }
+                        const miniBarW = Math.min(22, Math.max(4, slotW * 0.5))
                         for (let i = 0; i < n; ++i) {
                             if (arr[i].precipProb >= 25) {
                                 const bh = Math.max(3, (arr[i].precipProb / 100.0) * 24)
                                 ctx.fillStyle = root.precipColor(arr[i].precipType)
                                 ctx.globalAlpha = 0.65
-                                ctx.fillRect(pts[i].x - Math.max(2, slotW * 0.25), padT + plotH - bh, Math.max(4, slotW * 0.5), bh)
+                                ctx.fillRect(pts[i].x - miniBarW * 0.5, padT + plotH - bh, miniBarW, bh)
                                 ctx.globalAlpha = 1.0
                             }
                         }
@@ -610,8 +619,8 @@ Rectangle {
                             ctx.fillText(pct + "%", padL - 6, gy)
                         }
 
-                        const bw = Math.max(4, slotW * 0.66)
-                        const lblStep = root.spanHours === 24 ? 2 : 4
+                        const bw = Math.min(34, Math.max(4, slotW * 0.66))
+                        const lblStep = Math.max(1, Math.round(n / 12))
                         ctx.textAlign = "center"
                         for (let i = 0; i < n; ++i) {
                             const px = padL + i * slotW
@@ -664,8 +673,8 @@ Rectangle {
                             ctx.fillText(String(Math.round(maxW * frac)), padL - 6, gy)
                         }
 
-                        const bw = Math.max(4, slotW * 0.52)
-                        const arrowStep = root.spanHours === 24 ? 2 : 4
+                        const bw = Math.min(28, Math.max(4, slotW * 0.52))
+                        const arrowStep = Math.max(1, Math.round(n / 12))
                         for (let i = 0; i < n; ++i) {
                             const px = padL + i * slotW
                             const spd = arr[i].windSpeed
@@ -737,7 +746,7 @@ Rectangle {
                     ctx.textAlign = "center"
                     ctx.textBaseline = "top"
                     ctx.fillStyle = mutedCol
-                    const xStep = root.spanHours === 24 ? 3 : 6
+                    const xStep = Math.max(1, Math.round(n / 8))
                     for (let i = 0; i < n; i += xStep) {
                         const px = padL + i * slotW
                         ctx.fillText(arr[i].timeLabel || "", px, H - padB + 10)
