@@ -342,9 +342,14 @@ Kirigami.Page {
                     Layout.preferredWidth: 28
                     icon.name: "go-previous"
                     display: QQC2.AbstractButton.IconOnly
+                    text: "Scroll layers left"
                     onClicked: layerStrip.scrollBy(-220)
-                    QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: "Scroll layers left"
+                    QQC2.ToolTip {
+                        text: scrollLeftBtn.text
+                        delay: Kirigami.Units.toolTipDelay
+                        visible: scrollLeftBtn.hovered && !scrollLeftBtn.pressed
+                        y: scrollLeftBtn.height + Kirigami.Units.smallSpacing
+                    }
                 }
 
                 ListView {
@@ -402,9 +407,15 @@ Kirigami.Page {
                     Layout.preferredWidth: 28
                     icon.name: "go-next"
                     display: QQC2.AbstractButton.IconOnly
+                    text: "More map layers"
                     onClicked: layerStrip.scrollBy(220)
-                    QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.text: "More map layers"
+                    QQC2.ToolTip {
+                        text: scrollRightBtn.text
+                        delay: Kirigami.Units.toolTipDelay
+                        visible: scrollRightBtn.hovered && !scrollRightBtn.pressed
+                        y: scrollRightBtn.height + Kirigami.Units.smallSpacing
+                        x: scrollRightBtn.width - implicitWidth
+                    }
                 }
             }
         }

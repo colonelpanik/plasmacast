@@ -233,13 +233,33 @@ PlasmoidItem {
                         elide: Text.ElideRight
                     }
                     PlasmaComponents.ToolButton {
+                        id: glassRefreshBtn
                         icon.name: "view-refresh"
+                        display: PlasmaComponents.AbstractButton.IconOnly
+                        text: "Refresh weather & radar"
                         enabled: !weatherController.loading
                         onClicked: weatherController.refreshAll()
+                        PlasmaComponents.ToolTip {
+                            text: glassRefreshBtn.text
+                            delay: Kirigami.Units.toolTipDelay
+                            visible: glassRefreshBtn.hovered && !glassRefreshBtn.pressed
+                            y: glassRefreshBtn.height + Kirigami.Units.smallSpacing
+                            x: glassRefreshBtn.width - implicitWidth
+                        }
                     }
                     PlasmaComponents.ToolButton {
+                        id: glassOpenAppBtn
                         icon.name: "window-new"
+                        display: PlasmaComponents.AbstractButton.IconOnly
+                        text: "Open PlasmaCast full app"
                         onClicked: weatherController.openFullApp("dashboard")
+                        PlasmaComponents.ToolTip {
+                            text: glassOpenAppBtn.text
+                            delay: Kirigami.Units.toolTipDelay
+                            visible: glassOpenAppBtn.hovered && !glassOpenAppBtn.pressed
+                            y: glassOpenAppBtn.height + Kirigami.Units.smallSpacing
+                            x: glassOpenAppBtn.width - implicitWidth
+                        }
                     }
                 }
 
@@ -342,21 +362,37 @@ PlasmoidItem {
                 }
 
                 PlasmaComponents.ToolButton {
+                    id: headerRefreshBtn
                     icon.name: "view-refresh"
+                    display: PlasmaComponents.AbstractButton.IconOnly
+                    text: "Refresh weather & radar"
                     enabled: !weatherController.loading
                     onClicked: {
                         weatherController.refreshWeather()
                         weatherController.radarModel.refresh()
                     }
-                    PlasmaComponents.ToolTip.visible: hovered
-                    PlasmaComponents.ToolTip.text: "Refresh weather & radar"
+                    PlasmaComponents.ToolTip {
+                        text: headerRefreshBtn.text
+                        delay: Kirigami.Units.toolTipDelay
+                        visible: headerRefreshBtn.hovered && !headerRefreshBtn.pressed
+                        y: headerRefreshBtn.height + Kirigami.Units.smallSpacing
+                        x: headerRefreshBtn.width - implicitWidth
+                    }
                 }
 
                 PlasmaComponents.ToolButton {
+                    id: headerOpenAppBtn
                     icon.name: "window-new"
+                    display: PlasmaComponents.AbstractButton.IconOnly
+                    text: "Open PlasmaCast full app"
                     onClicked: weatherController.openFullApp(fullRoot.currentTab === 1 ? "maps" : "dashboard")
-                    PlasmaComponents.ToolTip.visible: hovered
-                    PlasmaComponents.ToolTip.text: "Open PlasmaCast full app"
+                    PlasmaComponents.ToolTip {
+                        text: headerOpenAppBtn.text
+                        delay: Kirigami.Units.toolTipDelay
+                        visible: headerOpenAppBtn.hovered && !headerOpenAppBtn.pressed
+                        y: headerOpenAppBtn.height + Kirigami.Units.smallSpacing
+                        x: headerOpenAppBtn.width - implicitWidth
+                    }
                 }
             }
 
@@ -841,7 +877,8 @@ PlasmoidItem {
                                     icon.name: "arrow-up"
                                     enabled: index > 0
                                     onClicked: weatherController.moveLocation(index, index - 1)
-                                    PlasmaComponents.ToolTip.visible: hovered
+                                    PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    PlasmaComponents.ToolTip.visible: hovered && !pressed
                                     PlasmaComponents.ToolTip.text: "Move up"
                                 }
 
@@ -850,7 +887,8 @@ PlasmoidItem {
                                     icon.name: "arrow-down"
                                     enabled: index < weatherController.savedLocations.count - 1
                                     onClicked: weatherController.moveLocation(index, index + 1)
-                                    PlasmaComponents.ToolTip.visible: hovered
+                                    PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    PlasmaComponents.ToolTip.visible: hovered && !pressed
                                     PlasmaComponents.ToolTip.text: "Move down"
                                 }
 
@@ -858,7 +896,8 @@ PlasmoidItem {
                                     icon.name: "edit-delete"
                                     enabled: weatherController.savedLocations.count > 1
                                     onClicked: weatherController.removeLocation(index)
-                                    PlasmaComponents.ToolTip.visible: hovered
+                                    PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    PlasmaComponents.ToolTip.visible: hovered && !pressed
                                     PlasmaComponents.ToolTip.text: "Remove city"
                                 }
                             }
