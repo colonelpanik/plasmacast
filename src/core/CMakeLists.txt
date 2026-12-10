@@ -15,6 +15,8 @@ target_sources(plasmacastcore PRIVATE
     OpenMeteoProvider.cpp
     OpenWeatherMapProvider.h
     OpenWeatherMapProvider.cpp
+    TileCache.h
+    TileCache.cpp
     TileImageProvider.h
     TileImageProvider.cpp
     RadarTimelineModel.h

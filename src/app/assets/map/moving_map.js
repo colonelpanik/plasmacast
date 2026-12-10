@@ -73,7 +73,10 @@
   let progressTimer = null;
   let zoomSaveTimer = null;
   const tileCache = new Map();
-  const MAX_CACHE = 900;
+  const MAX_CACHE = 3000;
+  const gridCache = new Map(); // key -> { grid, expiresAt }
+  const GRID_TTL_MS = 20 * 60 * 1000;
+  const USE_PERSISTENT_TILE_SCHEME = (window.location && window.location.protocol === "qrc:");
 
   function clampLat(lat) {
     return Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
@@ -225,24 +228,88 @@
     return url;
   }
 
-  function getTileImage(url, onReady, isRadar) {
-    let entry = tileCache.get(url);
-    if (entry) {
+  function tileTtlMsForUrl(url) {
+    const low = String(url || "").toLowerCase();
+    if (low.indexOf("arcgisonline.com") !== -1 || low.indexOf("tile.openstreetmap.org") !== -1) {
+      return 30 * 24 * 3600 * 1000;
+    }
+    if (low.indexOf("geo.weather.gc.ca") !== -1 && low.indexOf("gdps_15km_") !== -1) {
+      return 6 * 3600 * 1000;
+    }
+    if (low.indexOf("view.eumetsat.int") !== -1
+        || low.indexOf("maps.dwd.de") !== -1
+        || low.indexOf("tilecache.rainviewer.com") !== -1
+        || (low.indexOf("geo.weather.gc.ca") !== -1 && low.indexOf("radar_1km_") !== -1)) {
+      return 3 * 3600 * 1000;
+    }
+    if (low.indexOf("gibs.earthdata.nasa.gov") !== -1) {
+      return low.indexOf("/default/default/") !== -1 ? (15 * 60 * 1000) : (3 * 3600 * 1000);
+    }
+    if (low.indexOf("mesonet.agron.iastate.edu") !== -1) {
+      return low.indexOf("-m") !== -1 ? (3 * 3600 * 1000) : (5 * 60 * 1000);
+    }
+    return 15 * 60 * 1000;
+  }
+
+  function encodeBase64Url(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  function toFetchSrc(rawUrl) {
+    if (!USE_PERSISTENT_TILE_SCHEME) {
+      return rawUrl;
+    }
+    return "plasmacast-tile://fetch/" + encodeBase64Url(rawUrl);
+  }
+
+  function getCachedEntryNoFetch(url) {
+    const entry = tileCache.get(url);
+    if (!entry) return null;
+    if (entry.expiresAt && Date.now() > entry.expiresAt) {
+      tileCache.delete(url);
+      return null;
+    }
+    if (entry.loaded && entry.img && entry.img.naturalWidth > 0) {
+      // Touch LRU
+      tileCache.delete(url);
+      tileCache.set(url, entry);
       return entry;
     }
-    if (isRadar && Date.now() < state.radarCooldownUntil) {
-      return { img: null, loaded: false, failed: true };
+    return null;
+  }
+
+  function getTileImage(url, onReady, isRadar) {
+    const now = Date.now();
+    let entry = tileCache.get(url);
+    if (entry) {
+      if (entry.expiresAt && now > entry.expiresAt) {
+        tileCache.delete(url);
+      } else {
+        // Touch LRU so frequently-viewed zoom levels & animation frames stay hot
+        tileCache.delete(url);
+        tileCache.set(url, entry);
+        return entry;
+      }
     }
-    if (tileCache.size >= MAX_CACHE) {
+    if (isRadar && now < state.radarCooldownUntil) {
+      return { img: null, loaded: false, failed: true, expiresAt: now + 5000 };
+    }
+    while (tileCache.size >= MAX_CACHE) {
       const oldestKey = tileCache.keys().next().value;
       tileCache.delete(oldestKey);
     }
     const img = new Image();
-    entry = { img, loaded: false, failed: false };
+    entry = { img, loaded: false, failed: false, expiresAt: now + tileTtlMsForUrl(url) };
     tileCache.set(url, entry);
 
     img.onload = () => {
       entry.loaded = true;
+      entry.expiresAt = Date.now() + tileTtlMsForUrl(url);
       if (isRadar) {
         state.radarConsecutiveErrors = 0;
         scheduleProgressUpdate();
@@ -251,6 +318,7 @@
     };
     img.onerror = () => {
       entry.failed = true;
+      entry.expiresAt = Date.now() + 30000;
       if (isRadar) {
         scheduleProgressUpdate();
       }
@@ -274,9 +342,9 @@
             scheduleProgressUpdate();
           }
         }
-      }, 65000);
+      }, 30000);
     };
-    img.src = url;
+    img.src = toFetchSrc(url);
     return entry;
   }
 
@@ -463,10 +531,54 @@
 
         const url = resolveTileUrl(tpl, srcZ, srcX, srcY);
         const entry = getTileImage(url, onTileLoaded, !!isRadar);
-        if (!entry.loaded && !entry.failed) {
-          allLoaded = false;
+        if (entry.loaded && entry.img && entry.img.naturalWidth > 0) {
+          drawList.push({ entry, sx, sy, sw, sh, dx, dy, dw, dh });
+        } else {
+          if (!entry.failed) {
+            allLoaded = false;
+          }
+          // Pyramidal fallback: walk UP to cached ancestor tiles (zero blank flash on zoom-in
+          // or tile server errors), else composite cached z+1 children (zero flash on zoom-out).
+          let foundAncestor = false;
+          for (let ancZ = srcZ - 1; ancZ >= 1; ancZ--) {
+            const d = srcZ - ancZ;
+            const div = 1 << d;
+            const ancX = srcX >> d;
+            const ancY = srcY >> d;
+            const ancUrl = resolveTileUrl(tpl, ancZ, ancX, ancY);
+            const ancEntry = getCachedEntryNoFetch(ancUrl);
+            if (ancEntry) {
+              const ancSx = ((srcX - (ancX << d)) + sx) / div;
+              const ancSy = ((srcY - (ancY << d)) + sy) / div;
+              const ancSw = sw / div;
+              const ancSh = sh / div;
+              drawList.push({ entry: ancEntry, sx: ancSx, sy: ancSy, sw: ancSw, sh: ancSh, dx, dy, dw, dh });
+              foundAncestor = true;
+              break;
+            }
+          }
+          if (!foundAncestor && sw >= 0.999 && sh >= 0.999 && srcZ < 18) {
+            const childZ = srcZ + 1;
+            const halfW = dw * 0.5;
+            const halfH = dh * 0.5;
+            for (let cy = 0; cy < 2; cy++) {
+              for (let cx = 0; cx < 2; cx++) {
+                const childUrl = resolveTileUrl(tpl, childZ, (srcX << 1) + cx, (srcY << 1) + cy);
+                const childEntry = getCachedEntryNoFetch(childUrl);
+                if (childEntry) {
+                  drawList.push({
+                    entry: childEntry,
+                    sx: 0, sy: 0, sw: 1, sh: 1,
+                    dx: dx + cx * halfW,
+                    dy: dy + cy * halfH,
+                    dw: Math.ceil(halfW),
+                    dh: Math.ceil(halfH),
+                  });
+                }
+              }
+            }
+          }
         }
-        drawList.push({ entry, sx, sy, sw, sh, dx, dy, dw, dh });
       }
     }
 
@@ -1176,6 +1288,20 @@
       if (!immediate && gridCoversViewport(activeGrid, b)) {
         return;
       }
+      const cacheKey = (isAq ? "aq:" : "wx:") + b.north.toFixed(2) + "," + b.south.toFixed(2)
+        + "," + b.east.toFixed(2) + "," + b.west.toFixed(2);
+      if (!immediate) {
+        const hit = gridCache.get(cacheKey);
+        if (hit && Date.now() < hit.expiresAt) {
+          if (isAq) {
+            state.aqGridData = hit.grid;
+          } else {
+            state.gridData = hit.grid;
+          }
+          state.dirtyHeat = true;
+          return;
+        }
+      }
       if (isAq) {
         bridge.requestAirQualityGrid(b.north, b.south, b.east, b.west);
       } else {
@@ -1247,7 +1373,8 @@
           }
         }
         const allReady = ready && extrasReady;
-        if (allReady || !state.lastReadyRadarTpl) {
+        const switchingFrame = Boolean(state.lastReadyRadarTpl) && state.lastReadyRadarTpl !== state.radarTpl;
+        if (allReady || !switchingFrame) {
           drawTileLayer(radarCtx, state.radarTpl, state.radarMaxZoom, state.radarOpacity, true, () => {
             state.dirtyRadar = true;
           }, false, true);
@@ -1504,11 +1631,21 @@
 
       bridge.gridPayloadReceived.connect((grid) => {
         state.gridData = grid;
+        if (grid && typeof grid.north === "number") {
+          const k = "wx:" + grid.north.toFixed(2) + "," + grid.south.toFixed(2)
+            + "," + grid.east.toFixed(2) + "," + grid.west.toFixed(2);
+          gridCache.set(k, { grid, expiresAt: Date.now() + GRID_TTL_MS });
+        }
         state.dirtyHeat = true;
       });
 
       bridge.aqGridPayloadReceived.connect((grid) => {
         state.aqGridData = grid;
+        if (grid && typeof grid.north === "number") {
+          const k = "aq:" + grid.north.toFixed(2) + "," + grid.south.toFixed(2)
+            + "," + grid.east.toFixed(2) + "," + grid.west.toFixed(2);
+          gridCache.set(k, { grid, expiresAt: Date.now() + GRID_TTL_MS });
+        }
         state.dirtyHeat = true;
       });
 

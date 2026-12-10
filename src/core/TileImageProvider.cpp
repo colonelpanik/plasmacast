@@ -1,5 +1,6 @@
 #include "TileImageProvider.h"
 #include "MapProjection.h"
+#include "TileCache.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -71,12 +72,51 @@ QImage transparentTile()
     return img;
 }
 
+QString resolveTemplateUrl(const QString &tpl, int z, int x, int y)
+{
+    QString resolvedUrl = tpl;
+    resolvedUrl.replace(QStringLiteral("{z}"), QString::number(z));
+    resolvedUrl.replace(QStringLiteral("{x}"), QString::number(x));
+    resolvedUrl.replace(QStringLiteral("{y}"), QString::number(y));
+    resolvedUrl.replace(QStringLiteral("{s}"),
+                        QString(QLatin1Char('a' + ((x + y) & 3))));
+    if (resolvedUrl.contains(QStringLiteral("{bbox3857}"))) {
+        resolvedUrl.replace(QStringLiteral("{bbox3857}"),
+                            MapProjection::tileToBbox3857(z, x, y));
+    }
+    return resolvedUrl;
+}
+
+QImage findCachedAncestorTile(const QString &tpl, int targetZ, int targetX, int targetY)
+{
+    for (int ancZ = targetZ - 1; ancZ >= 1; --ancZ) {
+        const OverzoomTileSpec ancSpec = MapProjection::computeOverzoomTile(targetZ, targetX, targetY, ancZ);
+        const QString ancUrl = resolveTemplateUrl(tpl, ancSpec.sourceZ, ancSpec.sourceX, ancSpec.sourceY);
+        const QByteArray bytes = TileCache::get(ancUrl);
+        if (!bytes.isEmpty()) {
+            QImage img;
+            if (img.loadFromData(bytes)) {
+                return cropAndScaleIfOverzoomed(img, ancSpec);
+            }
+        }
+    }
+    return {};
+}
+
 class TileImageResponse : public QQuickImageResponse {
 public:
     TileImageResponse(QNetworkAccessManager *nam,
+                      const QString &tpl,
+                      int reqZ,
+                      int reqX,
+                      int reqY,
                       const QString &sourceUrl,
                       const OverzoomTileSpec &spec)
-        : m_sourceUrl(sourceUrl)
+        : m_tpl(tpl)
+        , m_reqZ(reqZ)
+        , m_reqX(reqX)
+        , m_reqY(reqY)
+        , m_sourceUrl(sourceUrl)
         , m_spec(spec)
     {
         if (sourceUrl.isEmpty()) {
@@ -85,6 +125,7 @@ public:
             return;
         }
 
+        // 1. Check decoded QImage RAM cache
         {
             QMutexLocker lock(&tileCacheMutex());
             if (const QImage *cached = tileMemoryCache().object(sourceUrl)) {
@@ -94,10 +135,28 @@ public:
             }
         }
 
+        // 2. Check shared TTL disk/RAM TileCache (shared with WebMovingMap!)
+        {
+            const QByteArray diskBytes = TileCache::get(sourceUrl);
+            if (!diskBytes.isEmpty()) {
+                QImage decoded;
+                if (decoded.loadFromData(diskBytes)) {
+                    {
+                        QMutexLocker lock(&tileCacheMutex());
+                        tileMemoryCache().insert(sourceUrl, new QImage(decoded));
+                    }
+                    m_image = cropAndScaleIfOverzoomed(decoded, m_spec);
+                    QMetaObject::invokeMethod(this, &TileImageResponse::finished, Qt::QueuedConnection);
+                    return;
+                }
+            }
+        }
+
         const QUrl parsedUrl(sourceUrl);
         const QString host = parsedUrl.host();
         if (isHostInCooldown(host)) {
-            m_image = transparentTile();
+            const QImage fallback = findCachedAncestorTile(m_tpl, m_reqZ, m_reqX, m_reqY);
+            m_image = fallback.isNull() ? transparentTile() : fallback;
             QMetaObject::invokeMethod(this, &TileImageResponse::finished, Qt::QueuedConnection);
             return;
         }
@@ -146,20 +205,24 @@ public:
                     }
 
                     if (self->m_cancelled || reply->error() != QNetworkReply::NoError) {
-                        self->m_image = transparentTile();
+                        const QImage fallback = findCachedAncestorTile(self->m_tpl, self->m_reqZ, self->m_reqX, self->m_reqY);
+                        self->m_image = fallback.isNull() ? transparentTile() : fallback;
                         Q_EMIT self->finished();
                         return;
                     }
 
+                    const QByteArray rawBytes = reply->readAll();
                     QImage decoded;
-                    if (decoded.loadFromData(reply->readAll())) {
+                    if (TileCache::looksLikeValidImage(rawBytes) && decoded.loadFromData(rawBytes)) {
+                        TileCache::put(self->m_sourceUrl, rawBytes);
                         {
                             QMutexLocker lock(&tileCacheMutex());
                             tileMemoryCache().insert(self->m_sourceUrl, new QImage(decoded));
                         }
                         self->m_image = cropAndScaleIfOverzoomed(decoded, self->m_spec);
                     } else {
-                        self->m_image = transparentTile();
+                        const QImage fallback = findCachedAncestorTile(self->m_tpl, self->m_reqZ, self->m_reqX, self->m_reqY);
+                        self->m_image = fallback.isNull() ? transparentTile() : fallback;
                     }
                     Q_EMIT self->finished();
                 });
@@ -204,6 +267,10 @@ public:
     }
 
 private:
+    QString m_tpl;
+    int m_reqZ = 0;
+    int m_reqX = 0;
+    int m_reqY = 0;
     QString m_sourceUrl;
     OverzoomTileSpec m_spec;
     QImage m_image;
@@ -223,6 +290,7 @@ TileImageProvider::TileImageProvider()
     m_diskCache->setCacheDirectory(cacheDir);
     m_diskCache->setMaximumCacheSize(150 * 1024 * 1024); // 150 MB
     m_nam->setCache(m_diskCache);
+    TileCache::scheduleStartupPrune();
 }
 
 TileImageProvider::~TileImageProvider()
@@ -235,6 +303,7 @@ void TileImageProvider::clearMemoryCache()
     QMutexLocker lock(&tileCacheMutex());
     tileMemoryCache().clear();
     hostCooldownMap().clear();
+    TileCache::clearMemoryOnly();
 }
 
 TileEventNotifier *TileImageProvider::notifier()
@@ -249,7 +318,7 @@ QQuickImageResponse *TileImageProvider::requestImageResponse(const QString &id,
     // Format: "<z>/<x>/<y>/<maxZoom>/<base64urlTemplate>"
     const QStringList parts = id.split(QLatin1Char('/'), Qt::SkipEmptyParts);
     if (parts.size() < 5) {
-        return new TileImageResponse(m_nam, {}, {});
+        return new TileImageResponse(m_nam, {}, 0, 0, 0, {}, {});
     }
 
     const int z = parts.at(0).toInt();
@@ -260,22 +329,13 @@ QQuickImageResponse *TileImageProvider::requestImageResponse(const QString &id,
         QByteArray::fromBase64(parts.at(4).toLatin1(), QByteArray::Base64UrlEncoding));
 
     if (tpl.isEmpty()) {
-        return new TileImageResponse(m_nam, {}, {});
+        return new TileImageResponse(m_nam, {}, 0, 0, 0, {}, {});
     }
 
     const OverzoomTileSpec spec = MapProjection::computeOverzoomTile(z, x, y, maxNativeZoom);
-    QString resolvedUrl = tpl;
-    resolvedUrl.replace(QStringLiteral("{z}"), QString::number(spec.sourceZ));
-    resolvedUrl.replace(QStringLiteral("{x}"), QString::number(spec.sourceX));
-    resolvedUrl.replace(QStringLiteral("{y}"), QString::number(spec.sourceY));
-    resolvedUrl.replace(QStringLiteral("{s}"),
-                        QString(QLatin1Char('a' + ((spec.sourceX + spec.sourceY) & 3))));
-    if (resolvedUrl.contains(QStringLiteral("{bbox3857}"))) {
-        resolvedUrl.replace(QStringLiteral("{bbox3857}"),
-                            MapProjection::tileToBbox3857(spec.sourceZ, spec.sourceX, spec.sourceY));
-    }
+    const QString resolvedUrl = resolveTemplateUrl(tpl, spec.sourceZ, spec.sourceX, spec.sourceY);
 
-    return new TileImageResponse(m_nam, resolvedUrl, spec);
+    return new TileImageResponse(m_nam, tpl, z, x, y, resolvedUrl, spec);
 }
 
 } // namespace PlasmaCast

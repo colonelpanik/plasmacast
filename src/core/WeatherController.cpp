@@ -1,6 +1,7 @@
 #include "WeatherController.h"
 #include "OpenMeteoProvider.h"
 #include "OpenWeatherMapProvider.h"
+#include "TileCache.h"
 #include "TileImageProvider.h"
 
 #include <QDBusInterface>
@@ -1776,6 +1777,7 @@ void WeatherController::clearCaches()
         m_diskCache->clear();
     }
     TileImageProvider::clearMemoryCache();
+    TileCache::clearAll();
     const QString tileDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
         + QStringLiteral("/plasmacast-tiles");
     QDir(tileDir).removeRecursively();

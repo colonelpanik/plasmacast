@@ -1,3 +1,4 @@
+#include "TileCache.h"
 #include "TileImageProvider.h"
 
 #include <KAboutData>
@@ -5,15 +6,102 @@
 #include <KIconTheme>
 #include <KLocalizedString>
 
+#include <QBuffer>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QtWebEngineCore/QWebEngineUrlRequestJob>
+#include <QtWebEngineCore/QWebEngineUrlScheme>
+#include <QtWebEngineCore/QWebEngineUrlSchemeHandler>
+#include <QtWebEngineQuick/QQuickWebEngineProfile>
 #include <QtWebEngineQuick/QtWebEngineQuick>
+
+class TileCacheSchemeHandler : public QWebEngineUrlSchemeHandler {
+    Q_OBJECT
+
+public:
+    explicit TileCacheSchemeHandler(QObject *parent = nullptr)
+        : QWebEngineUrlSchemeHandler(parent)
+        , m_nam(new QNetworkAccessManager(this))
+    {
+    }
+
+    void requestStarted(QWebEngineUrlRequestJob *job) override
+    {
+        if (!job) {
+            return;
+        }
+        const QString encoded = job->requestUrl().path().mid(1); // strip leading '/'
+        const QString targetUrl = QString::fromUtf8(
+            QByteArray::fromBase64(encoded.toLatin1(), QByteArray::Base64UrlEncoding));
+        if (targetUrl.isEmpty()
+            || (!targetUrl.startsWith(QStringLiteral("https://"))
+                && !targetUrl.startsWith(QStringLiteral("http://")))) {
+            job->fail(QWebEngineUrlRequestJob::UrlInvalid);
+            return;
+        }
+
+        // 1. Check shared RAM + TTL persistent disk cache first (0ms hit!)
+        QByteArray mime;
+        const QByteArray cached = PlasmaCast::TileCache::get(targetUrl, &mime);
+        if (!cached.isEmpty()) {
+            auto *buf = new QBuffer(job);
+            buf->setData(cached);
+            buf->open(QIODevice::ReadOnly);
+            job->reply(mime.isEmpty() ? QByteArrayLiteral("image/png") : mime, buf);
+            return;
+        }
+
+        // 2. Cache miss -> fetch over network, validate image magic bytes, store with per-layer TTL
+        QNetworkRequest req{QUrl(targetUrl)};
+        req.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+        QNetworkReply *reply = m_nam->get(req);
+        QPointer<QWebEngineUrlRequestJob> safeJob(job);
+
+        connect(job, &QObject::destroyed, reply, [reply]() {
+            if (reply->isRunning()) {
+                reply->abort();
+            }
+        });
+
+        connect(reply, &QNetworkReply::finished, this, [reply, safeJob, targetUrl]() {
+            reply->deleteLater();
+            if (!safeJob) {
+                return;
+            }
+            if (reply->error() != QNetworkReply::NoError) {
+                safeJob->fail(QWebEngineUrlRequestJob::RequestFailed);
+                return;
+            }
+            const QByteArray raw = reply->readAll();
+            QByteArray mimeType;
+            if (!PlasmaCast::TileCache::looksLikeValidImage(raw, &mimeType)) {
+                safeJob->fail(QWebEngineUrlRequestJob::RequestFailed);
+                return;
+            }
+            PlasmaCast::TileCache::put(targetUrl, raw);
+            auto *buf = new QBuffer(safeJob.data());
+            buf->setData(raw);
+            buf->open(QIODevice::ReadOnly);
+            safeJob->reply(mimeType, buf);
+        });
+    }
+
+private:
+    QNetworkAccessManager *m_nam = nullptr;
+};
 
 class AppNavigationBridge : public QObject {
     Q_OBJECT
@@ -48,11 +136,25 @@ private:
 
 int main(int argc, char *argv[])
 {
+    // Register persistent TTL-cached tile scheme BEFORE initializing QtWebEngine
+    QWebEngineUrlScheme tileScheme(QByteArrayLiteral("plasmacast-tile"));
+    tileScheme.setSyntax(QWebEngineUrlScheme::Syntax::Host);
+    tileScheme.setFlags(QWebEngineUrlScheme::SecureScheme
+                        | QWebEngineUrlScheme::LocalAccessAllowed
+                        | QWebEngineUrlScheme::CorsEnabled
+                        | QWebEngineUrlScheme::FetchApiAllowed);
+    QWebEngineUrlScheme::registerScheme(tileScheme);
+
     QtWebEngineQuick::initialize();
     KIconTheme::initTheme();
 
     QGuiApplication app(argc, argv);
     KLocalizedString::setApplicationDomain("plasmacast");
+
+    PlasmaCast::TileCache::scheduleStartupPrune();
+    auto *tileSchemeHandler = new TileCacheSchemeHandler(&app);
+    QQuickWebEngineProfile::defaultProfile()->installUrlSchemeHandler(
+        QByteArrayLiteral("plasmacast-tile"), tileSchemeHandler);
 
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));

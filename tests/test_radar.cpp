@@ -1,5 +1,7 @@
 #include "RadarTimelineModel.h"
+#include "TileCache.h"
 
+#include <QFile>
 #include <QTimeZone>
 #include <QtTest/QtTest>
 
@@ -37,7 +39,7 @@ private Q_SLOTS:
         QCOMPARE(frames.size(), 11);
         QVERIFY(frames.first().tileUrlTemplate.contains(QStringLiteral("-m50m")));
         QVERIFY(!frames.last().tileUrlTemplate.contains(QStringLiteral("-m")));
-        QCOMPARE(frames.last().maxNativeZoom, 12);
+        QCOMPARE(frames.last().maxNativeZoom, 9);
     }
 
     void testOwmLayerFrames()
@@ -115,6 +117,46 @@ private Q_SLOTS:
         tokyo.latitude = 35.6895;
         tokyo.longitude = 139.6917;
         QCOMPARE(RadarTimelineModel::detectBestFreeSource(tokyo), QStringLiteral("rainviewer"));
+    }
+
+    void testTileCacheTtlAndPersistence()
+    {
+        // Per-layer usefulness TTL checks
+        QCOMPARE(TileCache::ttlSecondsForUrl(
+                     QStringLiteral("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/6/18/34")),
+                 30LL * 24 * 3600);
+        QCOMPARE(TileCache::ttlSecondsForUrl(
+                     QStringLiteral("https://geo.weather.gc.ca/geomet?LAYERS=GDPS_15km_TotalCloudCover&TIME=2026-12-10T05:00:00Z")),
+                 6LL * 3600);
+        QCOMPARE(TileCache::ttlSecondsForUrl(
+                     QStringLiteral("https://view.eumetsat.int/geoserver/wms?layers=mtg_fd:h40b&time=2026-12-10T05:00:00.000Z")),
+                 3LL * 3600);
+        QCOMPARE(TileCache::ttlSecondsForUrl(
+                     QStringLiteral("https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/6/18/24.png")),
+                 5LL * 60);
+        QCOMPARE(TileCache::ttlSecondsForUrl(
+                     QStringLiteral("https://tiles.aqicn.org/tiles/usepa-aqi/6/34/18.png")),
+                 15LL * 60);
+
+        // Magic byte validation: reject XML/HTML error responses, accept PNG
+        const QByteArray fakeXml = "<?xml version=\"1.0\"?><ServiceException>Busy</ServiceException>";
+        QVERIFY(!TileCache::looksLikeValidImage(fakeXml));
+
+        QByteArray fakePng("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR_TEST_DATA", 26);
+        QByteArray mime;
+        QVERIFY(TileCache::looksLikeValidImage(fakePng, &mime));
+        QCOMPARE(mime, QByteArrayLiteral("image/png"));
+
+        // Disk + RAM round-trip
+        const QString testUrl = QStringLiteral("https://example.invalid/plasmacast-unit-test-tile.png");
+        TileCache::put(testUrl, fakePng, 120);
+        TileCache::clearMemoryOnly(); // force disk read
+        QByteArray outMime;
+        const QByteArray fromDisk = TileCache::get(testUrl, &outMime);
+        QCOMPARE(fromDisk, fakePng);
+        QCOMPARE(outMime, QByteArrayLiteral("image/png"));
+        QFile::remove(TileCache::filePathForUrl(testUrl));
+        TileCache::clearMemoryOnly();
     }
 };
 

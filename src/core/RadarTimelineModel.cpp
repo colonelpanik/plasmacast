@@ -513,7 +513,7 @@ QVector<RadarFrame> RadarTimelineModel::buildIemNexradFrames(const QDateTime &no
                                 "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/"
                                 "nexrad-n0q-900913%1/{z}/{x}/{y}.png")
                                 .arg(suffix);
-        f.maxNativeZoom = 12;
+        f.maxNativeZoom = 9;
         f.source = QStringLiteral("nexrad");
         frames.append(f);
     }
@@ -541,7 +541,7 @@ QVector<RadarFrame> RadarTimelineModel::buildEumetsatRainFrames(const QDateTime 
                                 "&bbox={bbox3857}&width=256&height=256&format=image/png"
                                 "&transparent=true&time=%1")
                                 .arg(iso);
-        f.maxNativeZoom = 11;
+        f.maxNativeZoom = 7;
         f.source = QStringLiteral("eumetsat_rain");
         frames.append(f);
     }
@@ -569,7 +569,7 @@ QVector<RadarFrame> RadarTimelineModel::buildEumetsatLightningFrames(const QDate
                                 "&bbox={bbox3857}&width=256&height=256&format=image/png"
                                 "&transparent=true&time=%1")
                                 .arg(iso);
-        f.maxNativeZoom = 11;
+        f.maxNativeZoom = 7;
         f.source = QStringLiteral("eumetsat_lightning");
         frames.append(f);
     }
@@ -596,7 +596,7 @@ QVector<RadarFrame> RadarTimelineModel::buildEumetsatIrSatelliteFrames(const QDa
                                 "&bbox={bbox3857}&width=256&height=256&format=image/png"
                                 "&transparent=true&time=%1")
                                 .arg(iso);
-        f.maxNativeZoom = 11;
+        f.maxNativeZoom = 8;
         f.source = QStringLiteral("eumetsat_ir");
         frames.append(f);
     }
@@ -623,7 +623,7 @@ QVector<RadarFrame> RadarTimelineModel::buildEumetsatDustRgbFrames(const QDateTi
                                 "&bbox={bbox3857}&width=256&height=256&format=image/png"
                                 "&transparent=true&time=%1")
                                 .arg(iso);
-        f.maxNativeZoom = 11;
+        f.maxNativeZoom = 7;
         f.source = QStringLiteral("eumetsat_dust");
         frames.append(f);
     }
@@ -664,7 +664,7 @@ QVector<RadarFrame> RadarTimelineModel::buildEumetsatStormCellsFrames(const QDat
                                 "&bbox={bbox3857}&width=256&height=256&format=image/png"
                                 "&transparent=true&time=%1")
                                 .arg(iso);
-        f.maxNativeZoom = 11;
+        f.maxNativeZoom = 7;
         f.source = QStringLiteral("eumetsat_storms");
         frames.append(f);
     }
@@ -691,7 +691,7 @@ QVector<RadarFrame> RadarTimelineModel::buildEumetsatWildfiresFrames(const QDate
                                 "&bbox={bbox3857}&width=256&height=256&format=image/png"
                                 "&transparent=true&time=%1")
                                 .arg(iso);
-        f.maxNativeZoom = 11;
+        f.maxNativeZoom = 7;
         f.source = QStringLiteral("eumetsat_fires");
         frames.append(f);
     }
@@ -762,7 +762,7 @@ QVector<RadarFrame> RadarTimelineModel::buildNoaaUsWarningsFrames(const QDateTim
         "https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/"
         "watch_warn_adv/MapServer/export?bbox={bbox3857}&bboxSR=3857&imageSR=3857"
         "&size=256,256&format=png32&transparent=true&f=image");
-    f.maxNativeZoom = 12;
+    f.maxNativeZoom = 8;
     f.source = QStringLiteral("noaa_wwa");
     return {f};
 }
@@ -773,7 +773,7 @@ QVector<RadarFrame> RadarTimelineModel::buildWaqiAirQualityFrames(const QDateTim
     f.timestampUtc = nowUtc;
     f.label = QStringLiteral("Live (%1)").arg(nowUtc.toLocalTime().toString(QStringLiteral("HH:mm")));
     f.tileUrlTemplate = QStringLiteral("https://tiles.aqicn.org/tiles/usepa-aqi/{z}/{x}/{y}.png");
-    f.maxNativeZoom = 14;
+    f.maxNativeZoom = 11;
     f.source = QStringLiteral("waqi");
     return {f};
 }
@@ -799,7 +799,7 @@ QVector<RadarFrame> RadarTimelineModel::buildDwdEuropeFrames(const QDateTime &no
                                 "&bbox={bbox3857}&width=256&height=256&format=image/png"
                                 "&transparent=true&time=%1")
                                 .arg(iso);
-        f.maxNativeZoom = 11;
+        f.maxNativeZoom = 9;
         f.source = QStringLiteral("dwd_eu");
         frames.append(f);
     }
@@ -827,7 +827,7 @@ QVector<RadarFrame> RadarTimelineModel::buildGeoMetCanadaFrames(const QDateTime 
                                 "&BBOX={bbox3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png"
                                 "&TRANSPARENT=TRUE&TIME=%1")
                                 .arg(iso);
-        f.maxNativeZoom = 12;
+        f.maxNativeZoom = 9;
         f.source = QStringLiteral("geomet_ca");
         frames.append(f);
     }
@@ -871,7 +871,9 @@ QVector<RadarFrame> RadarTimelineModel::buildGeoMetGdpsFrames(const QString &wms
                 f.extraTileUrlTemplates.append(makeUrl(extra, iso));
             }
         }
-        f.maxNativeZoom = 10;
+        // GDPS is a 15km global model: z=6 is ~2.4km/px (already 6x finer than native grid).
+        // Use z=7 only when stacked vector contour/label layers (Pressure Isobars) are attached.
+        f.maxNativeZoom = extraWmsLayers.isEmpty() ? 6 : 7;
         f.source = QStringLiteral("geomet_gdps");
         frames.append(f);
     }
