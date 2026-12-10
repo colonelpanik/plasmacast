@@ -18,7 +18,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: true
             type: Kirigami.MessageType.Positive
-            text: "Free mode auto-selects the best keyless official source for your city (EUMETSAT Europe/Africa, IEM/NOAA NEXRAD for US, MSC GeoMet for Canada, Open-Meteo for forecasts). Adding an OpenWeatherMap API key automatically makes OWM the default unless you override per city."
+            text: "Free mode auto-selects the best keyless official source for your city (EUMETSAT Europe/Africa, IEM/NOAA NEXRAD for US, MSC GeoMet for Canada, Open-Meteo for forecasts). You can optionally add an OpenWeatherMap API key below and choose OpenWeatherMap as your forecast provider or radar layer."
         }
 
         Kirigami.Separator {

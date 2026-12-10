@@ -155,12 +155,8 @@ QString WeatherController::resolveRadarSource(const LocationInfo &location) cons
         return globalPref;
     }
 
-    // 3. Auto mode: if user supplied an OWM API key, make OWM the default
-    if (hasOwmApiKey()) {
-        return QStringLiteral("owm");
-    }
-
-    // 4. Otherwise pick the best free, non-rate-limited regional provider for the city
+    // 3. Auto mode: pick the best free animated regional radar for the city
+    //    (Users can explicitly select OpenWeatherMap in Settings or the radar dropdown if their key has tile access.)
     return RadarTimelineModel::detectBestFreeSource(location);
 }
 
@@ -184,9 +180,7 @@ QString WeatherController::resolvedRadarSource() const
 QString WeatherController::autoDetectedRadarLabel() const
 {
     const LocationInfo loc = m_settings->activeLocation();
-    const QString autoSrc = hasOwmApiKey()
-        ? QStringLiteral("owm")
-        : RadarTimelineModel::detectBestFreeSource(loc);
+    const QString autoSrc = RadarTimelineModel::detectBestFreeSource(loc);
     return QStringLiteral("Auto (%1)").arg(RadarTimelineModel::sourceDisplayName(autoSrc));
 }
 
@@ -880,10 +874,19 @@ QString WeatherController::nextPrecipSummary() const
 QString WeatherController::pressureTrendLabel() const
 {
     const auto &items = m_hourlyModel->items();
-    if (!m_current.valid || items.size() < 4) {
+    if (!m_current.valid || items.size() < 2) {
         return QStringLiteral("Cloud cover %1%").arg(m_current.cloudCover);
     }
-    const double deltaHpa = items.at(3).pressureHpa - items.at(0).pressureHpa;
+    // Support both 1-hourly (Open-Meteo) and 3-hourly (OpenWeatherMap) forecast steps
+    const qint64 stepSecs = items.at(0).timestamp.secsTo(items.at(1).timestamp);
+    double deltaHpa = 0.0;
+    if (stepSecs >= 7200) {
+        deltaHpa = items.at(1).pressureHpa - m_current.pressureHpa;
+    } else if (items.size() >= 4) {
+        deltaHpa = items.at(3).pressureHpa - items.at(0).pressureHpa;
+    } else {
+        deltaHpa = items.last().pressureHpa - items.first().pressureHpa;
+    }
     QString arrow = QStringLiteral("→ Steady");
     if (deltaHpa >= 1.2) {
         arrow = QStringLiteral("↑ Rising");

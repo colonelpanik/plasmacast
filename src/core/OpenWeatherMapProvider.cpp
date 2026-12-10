@@ -7,6 +7,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTimeZone>
 #include <QUrl>
 #include <QUrlQuery>
 #include <algorithm>
@@ -141,11 +142,28 @@ void OpenWeatherMapProvider::testApiKey(
                   QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
 
     QNetworkReply *reply = m_nam->get(req);
-    connect(reply, &QNetworkReply::finished, this, [reply, callback = std::move(callback)]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, key, callback = std::move(callback)]() {
         reply->deleteLater();
         const int httpCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (reply->error() == QNetworkReply::NoError && httpCode == 200) {
-            callback(true, QStringLiteral("OpenWeatherMap API key verified successfully!"));
+            // Also probe OWM Weather Maps tile access so the user knows if tiles are enabled on this key
+            QUrl tileUrl(QStringLiteral("https://tile.openweathermap.org/map/precipitation_new/2/1/1.png"));
+            QUrlQuery tq;
+            tq.addQueryItem(QStringLiteral("appid"), key);
+            tileUrl.setQuery(tq);
+            QNetworkRequest treq(tileUrl);
+            treq.setHeader(QNetworkRequest::UserAgentHeader,
+                           QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+            QNetworkReply *treply = m_nam->get(treq);
+            connect(treply, &QNetworkReply::finished, this, [treply, callback]() {
+                treply->deleteLater();
+                const int tCode = treply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                if (treply->error() == QNetworkReply::NoError && tCode == 200) {
+                    callback(true, QStringLiteral("OpenWeatherMap API key verified (forecasts + map tiles active)!"));
+                } else {
+                    callback(true, QStringLiteral("OpenWeatherMap forecasts verified! (OWM map tiles returned HTTP %1 — free regional radar remains active.)").arg(tCode > 0 ? tCode : 401));
+                }
+            });
             return;
         }
         if (httpCode == 401) {
@@ -213,11 +231,20 @@ bool OpenWeatherMapProvider::parseCurrentJson(const QByteArray &data,
     out.updatedAt = QDateTime::currentDateTime();
     out.providerName = QStringLiteral("OpenWeatherMap");
 
+    const int tzOffsetSecs = root.value(QStringLiteral("timezone")).toInt(0);
+    const bool hasTzOffset = root.contains(QStringLiteral("timezone"));
+    auto toCityDt = [tzOffsetSecs, hasTzOffset](qint64 epochSecs) -> QDateTime {
+        if (hasTzOffset) {
+            return QDateTime::fromSecsSinceEpoch(epochSecs, QTimeZone::fromSecondsAheadOfUtc(tzOffsetSecs));
+        }
+        return QDateTime::fromSecsSinceEpoch(epochSecs);
+    };
+
     if (sunriseOut && sysObj.contains(QStringLiteral("sunrise"))) {
-        *sunriseOut = QDateTime::fromSecsSinceEpoch(sysObj.value(QStringLiteral("sunrise")).toInteger());
+        *sunriseOut = toCityDt(sysObj.value(QStringLiteral("sunrise")).toInteger());
     }
     if (sunsetOut && sysObj.contains(QStringLiteral("sunset"))) {
-        *sunsetOut = QDateTime::fromSecsSinceEpoch(sysObj.value(QStringLiteral("sunset")).toInteger());
+        *sunsetOut = toCityDt(sysObj.value(QStringLiteral("sunset")).toInteger());
     }
     return true;
 }
@@ -255,9 +282,16 @@ bool OpenWeatherMapProvider::parseForecastJson(const QByteArray &data,
     };
     QMap<QDate, DayAgg> dayMap;
 
+    const QJsonObject cityObj = doc.object().value(QStringLiteral("city")).toObject();
+    const bool hasCityTz = cityObj.contains(QStringLiteral("timezone"));
+    const int cityTzOffsetSecs = cityObj.value(QStringLiteral("timezone")).toInt(0);
+
     for (const QJsonValue &val : list) {
         const QJsonObject item = val.toObject();
-        const QDateTime dt = QDateTime::fromSecsSinceEpoch(item.value(QStringLiteral("dt")).toInteger());
+        const qint64 epochSecs = item.value(QStringLiteral("dt")).toInteger();
+        const QDateTime dt = hasCityTz
+            ? QDateTime::fromSecsSinceEpoch(epochSecs, QTimeZone::fromSecondsAheadOfUtc(cityTzOffsetSecs))
+            : QDateTime::fromSecsSinceEpoch(epochSecs);
         const QJsonObject mainObj = item.value(QStringLiteral("main")).toObject();
         const QJsonObject windObj = item.value(QStringLiteral("wind")).toObject();
         const QJsonObject cloudsObj = item.value(QStringLiteral("clouds")).toObject();
