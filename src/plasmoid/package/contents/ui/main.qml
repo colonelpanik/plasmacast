@@ -595,7 +595,7 @@ PlasmoidItem {
 
                         // Hourly strip
                         PlasmaComponents.Label {
-                            text: "Next 24 Hours"
+                            text: "Hourly Forecast"
                             font.bold: true
                             Layout.topMargin: 4
                         }
@@ -614,7 +614,7 @@ PlasmoidItem {
                                 required property int precipitationProb
                                 required property string iconName
 
-                                width: 58
+                                width: 66
                                 height: 84
                                 radius: 8
                                 color: Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.7)

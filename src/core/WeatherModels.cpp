@@ -31,9 +31,17 @@ QVariant HourlyForecastModel::data(const QModelIndex &index, int role) const
     switch (role) {
     case TimestampRole:
         return h.timestamp;
-    case HourLabelRole:
-        return (index.row() == 0) ? QStringLiteral("Now")
-                                  : WeatherUtils::formatClock(h.timestamp, m_use12HourClock, false);
+    case HourLabelRole: {
+        if (index.row() == 0) {
+            return QStringLiteral("Now");
+        }
+        const QString clock = WeatherUtils::formatClock(h.timestamp, m_use12HourClock, false);
+        if (h.timestamp.isValid() && m_items.at(index.row() - 1).timestamp.isValid()
+            && h.timestamp.date() != m_items.at(index.row() - 1).timestamp.date()) {
+            return QStringLiteral("%1 %2").arg(h.timestamp.toString(QStringLiteral("ddd")), clock);
+        }
+        return clock;
+    }
     case TemperatureCRole:
         return h.temperatureC;
     case TemperatureDisplayRole:
