@@ -63,6 +63,10 @@ WeatherController::WeatherController(QObject *parent)
             m_modelComparisonData.clear();
             m_modelComparisonLocId.clear();
             Q_EMIT modelComparisonChanged();
+            if (!m_activeAlerts.isEmpty()) {
+                m_activeAlerts.clear();
+                Q_EMIT alertsChanged();
+            }
             loadCachedSnapshot(loc);
             refreshWeather();
             if (hadModels) {
@@ -616,6 +620,27 @@ bool WeatherController::loadCachedSnapshot(const LocationInfo &location)
         }
     }
 
+    // Restore non-expired cached alerts immediately (0ms startup even when Meteoalarm/NWS takes 5-10s)
+    if (root.contains(QStringLiteral("alerts"))) {
+        const qint64 nowSecs = QDateTime::currentSecsSinceEpoch();
+        QVariantList validCachedAlerts;
+        const QJsonArray alertArr = root.value(QStringLiteral("alerts")).toArray();
+        for (const QJsonValue &av : alertArr) {
+            const QVariantMap item = av.toObject().toVariantMap();
+            const qint64 expSecs = item.value(QStringLiteral("expiresEpoch")).toLongLong();
+            if (expSecs > 0 && expSecs < nowSecs) {
+                continue;
+            }
+            if (!item.value(QStringLiteral("event")).toString().isEmpty()) {
+                validCachedAlerts.append(item);
+            }
+        }
+        if (m_activeAlerts != validCachedAlerts) {
+            m_activeAlerts = validCachedAlerts;
+            Q_EMIT alertsChanged();
+        }
+    }
+
     Q_EMIT weatherChanged();
     return true;
 }
@@ -639,9 +664,18 @@ void WeatherController::saveCachedSnapshot(const LocationInfo &location,
         {QStringLiteral("bundle"), bundle.toJson()},
         {QStringLiteral("usAqi"), usAqi},
         {QStringLiteral("pm25"), pm25},
+        {QStringLiteral("alerts"), QJsonArray::fromVariantList(m_activeAlerts)},
     };
     f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
     f.commit();
+}
+
+void WeatherController::persistActiveAlertsToSnapshot()
+{
+    const LocationInfo loc = m_settings->activeLocation();
+    if (loc.isValid() && m_lastBundle.current.valid) {
+        saveCachedSnapshot(loc, m_lastBundle, m_currentUsAqi, m_currentPm25);
+    }
 }
 
 void WeatherController::seedSavedCitySummariesFromSnapshots()
@@ -1359,10 +1393,7 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
                 return;
             }
             if (reply->error() != QNetworkReply::NoError) {
-                if (!m_activeAlerts.isEmpty()) {
-                    m_activeAlerts.clear();
-                    Q_EMIT alertsChanged();
-                }
+                // Keep existing still-valid alerts on transient network errors
                 return;
             }
             QVariantList alerts;
@@ -1387,6 +1418,7 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
                     {QStringLiteral("severity"), severity},
                     {QStringLiteral("headline"), headline},
                     {QStringLiteral("area"), area},
+                    {QStringLiteral("expiresEpoch"), expires.isValid() ? expires.toSecsSinceEpoch() : 0},
                     {QStringLiteral("expiresLabel"),
                      expires.isValid() ? expires.toLocalTime().toString(QStringLiteral("ddd HH:mm")) : QString()},
                     {QStringLiteral("description"), desc.left(600)},
@@ -1406,6 +1438,7 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
             }
             m_activeAlerts = alerts;
             Q_EMIT alertsChanged();
+            persistActiveAlertsToSnapshot();
         });
         return;
     }
@@ -1429,10 +1462,7 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
                 return;
             }
             if (reply->error() != QNetworkReply::NoError) {
-                if (!m_activeAlerts.isEmpty()) {
-                    m_activeAlerts.clear();
-                    Q_EMIT alertsChanged();
-                }
+                // Keep existing still-valid alerts on transient network errors
                 return;
             }
             const QVariantList alerts = parseEcccAlertsJson(
@@ -1452,6 +1482,7 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
             }
             m_activeAlerts = alerts;
             Q_EMIT alertsChanged();
+            persistActiveAlertsToSnapshot();
         });
         return;
     }
@@ -1514,10 +1545,7 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
             return;
         }
         if (reply->error() != QNetworkReply::NoError) {
-            if (!m_activeAlerts.isEmpty()) {
-                m_activeAlerts.clear();
-                Q_EMIT alertsChanged();
-            }
+            // Keep existing still-valid alerts on transient network errors
             return;
         }
 
@@ -1527,7 +1555,7 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
         QSet<QString> seenKeys;
 
         bool inEntry = false;
-        QString id, title, event, severity, area, expiresStr, summary;
+        QString id, title, event, severity, area, expiresStr, summary, capHref;
         const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
 
         while (!xml.atEnd()) {
@@ -1543,6 +1571,7 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
                     area.clear();
                     expiresStr.clear();
                     summary.clear();
+                    capHref.clear();
                 } else if (inEntry) {
                     if (name == QStringLiteral("id")) id = xml.readElementText().trimmed();
                     else if (name == QStringLiteral("title")) title = xml.readElementText().trimmed();
@@ -1551,6 +1580,12 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
                     else if (name == QStringLiteral("areaDesc")) area = xml.readElementText().trimmed();
                     else if (name == QStringLiteral("expires")) expiresStr = xml.readElementText().trimmed();
                     else if (name == QStringLiteral("summary")) summary = xml.readElementText().trimmed();
+                    else if (name == QStringLiteral("link")) {
+                        const auto attrs = xml.attributes();
+                        if (attrs.value(QStringLiteral("type")) == QStringLiteral("application/cap+xml")) {
+                            capHref = attrs.value(QStringLiteral("href")).toString().trimmed();
+                        }
+                    }
                 }
             } else if (xml.isEndElement() && xml.name().toString() == QStringLiteral("entry") && inEntry) {
                 inEntry = false;
@@ -1578,9 +1613,11 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
                     {QStringLiteral("severity"), severity.isEmpty() ? QStringLiteral("Moderate") : severity},
                     {QStringLiteral("headline"), title.isEmpty() ? effEvent : title},
                     {QStringLiteral("area"), area},
+                    {QStringLiteral("expiresEpoch"), expires.isValid() ? expires.toSecsSinceEpoch() : 0},
                     {QStringLiteral("expiresLabel"),
                      expires.isValid() ? expires.toLocalTime().toString(QStringLiteral("ddd HH:mm")) : QString()},
                     {QStringLiteral("description"), summary.left(500)},
+                    {QStringLiteral("capUrl"), capHref},
                     {QStringLiteral("source"), QStringLiteral("Meteoalarm")},
                 };
 
@@ -1599,10 +1636,125 @@ void WeatherController::fetchActiveAlerts(const LocationInfo &location)
             }
         }
 
+        // Preserve any already-enriched CAP descriptions for matching alert IDs so auto-refresh
+        // never briefly clears the warning text while CAP XML re-fetches.
+        QHash<QString, QVariantMap> prevById;
+        for (const QVariant &v : std::as_const(m_activeAlerts)) {
+            const QVariantMap pm = v.toMap();
+            const QString pid = pm.value(QStringLiteral("id")).toString();
+            if (!pid.isEmpty()) {
+                prevById.insert(pid, pm);
+            }
+        }
+
         // Prefer alerts matching the active city/region; otherwise don't spam unrelated regions
         // unless there's an active Severe/Extreme national warning.
-        m_activeAlerts = !matchedAlerts.isEmpty() ? matchedAlerts.mid(0, 5) : nationalSevere.mid(0, 2);
+        QVariantList selected = !matchedAlerts.isEmpty() ? matchedAlerts.mid(0, 5) : nationalSevere.mid(0, 2);
+        QSet<QString> capUrlsToFetch;
+        for (int i = 0; i < selected.size(); ++i) {
+            QVariantMap item = selected.at(i).toMap();
+            const QString itemId = item.value(QStringLiteral("id")).toString();
+            if (item.value(QStringLiteral("description")).toString().isEmpty() && prevById.contains(itemId)) {
+                const QVariantMap prev = prevById.value(itemId);
+                if (!prev.value(QStringLiteral("description")).toString().isEmpty()) {
+                    item.insert(QStringLiteral("description"), prev.value(QStringLiteral("description")));
+                    item.insert(QStringLiteral("source"), prev.value(QStringLiteral("source")));
+                    selected[i] = item;
+                }
+            }
+            const QString capUrl = item.value(QStringLiteral("capUrl")).toString();
+            if (!capUrl.isEmpty() && item.value(QStringLiteral("description")).toString().isEmpty()) {
+                capUrlsToFetch.insert(capUrl);
+            }
+        }
+
+        m_activeAlerts = selected;
         Q_EMIT alertsChanged();
+        persistActiveAlertsToSnapshot();
+
+        for (const QString &capUrl : std::as_const(capUrlsToFetch)) {
+            enrichMeteoalarmCapDetails(locId, capUrl);
+        }
+    });
+}
+
+void WeatherController::enrichMeteoalarmCapDetails(const QString &locId, const QString &capUrl)
+{
+    if (capUrl.isEmpty()) {
+        return;
+    }
+    QNetworkRequest req{QUrl(capUrl)};
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = m_nam->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, locId, capUrl]() {
+        reply->deleteLater();
+        if (m_settings->activeLocation().id != locId || reply->error() != QNetworkReply::NoError) {
+            return;
+        }
+
+        QXmlStreamReader xml(reply->readAll());
+        QString bestDesc;
+        QString bestSender;
+        bool bestIsEnglish = false;
+
+        bool inInfo = false;
+        QString lang, desc, instr, sender;
+        while (!xml.atEnd()) {
+            xml.readNext();
+            if (xml.isStartElement()) {
+                const QString name = xml.name().toString();
+                if (name == QStringLiteral("info")) {
+                    inInfo = true;
+                    lang.clear();
+                    desc.clear();
+                    instr.clear();
+                    sender.clear();
+                } else if (inInfo) {
+                    if (name == QStringLiteral("language")) lang = xml.readElementText().trimmed().toLower();
+                    else if (name == QStringLiteral("description")) desc = xml.readElementText().trimmed();
+                    else if (name == QStringLiteral("instruction")) instr = xml.readElementText().trimmed();
+                    else if (name == QStringLiteral("senderName")) sender = xml.readElementText().trimmed();
+                }
+            } else if (xml.isEndElement() && xml.name().toString() == QStringLiteral("info") && inInfo) {
+                inInfo = false;
+                QString full = desc;
+                if (!instr.isEmpty()) {
+                    full = full.isEmpty() ? instr : (full + QStringLiteral(" ") + instr);
+                }
+                if (full.isEmpty()) {
+                    continue;
+                }
+                const bool isEn = lang.startsWith(QStringLiteral("en"));
+                if (bestDesc.isEmpty() || (isEn && !bestIsEnglish)) {
+                    bestDesc = full.left(600);
+                    bestSender = sender;
+                    bestIsEnglish = isEn;
+                }
+            }
+        }
+
+        if (bestDesc.isEmpty()) {
+            return;
+        }
+
+        bool changed = false;
+        for (int i = 0; i < m_activeAlerts.size(); ++i) {
+            QVariantMap item = m_activeAlerts.at(i).toMap();
+            if (item.value(QStringLiteral("capUrl")).toString() == capUrl) {
+                item.insert(QStringLiteral("description"), bestDesc);
+                if (!bestSender.isEmpty()) {
+                    item.insert(QStringLiteral("source"),
+                                QStringLiteral("%1 • Meteoalarm").arg(bestSender));
+                }
+                m_activeAlerts[i] = item;
+                changed = true;
+            }
+        }
+        if (changed) {
+            Q_EMIT alertsChanged();
+            persistActiveAlertsToSnapshot();
+        }
     });
 }
 

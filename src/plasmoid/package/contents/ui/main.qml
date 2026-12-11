@@ -206,6 +206,7 @@ PlasmoidItem {
         Layout.minimumHeight: Kirigami.Units.gridUnit * 24
 
         property int currentTab: Plasmoid.configuration.defaultTab || 0
+        property bool alertsExpanded: false
         readonly property bool desktopGlassMode: Plasmoid.formFactor === PlasmaCore.Types.Planar
             && Boolean(Plasmoid.configuration.desktopTransparentBackground)
 
@@ -260,6 +261,50 @@ PlasmoidItem {
                             y: glassOpenAppBtn.height + Kirigami.Units.smallSpacing
                             x: glassOpenAppBtn.width - implicitWidth
                         }
+                    }
+                }
+
+                // Compact alert banner in desktop glass-card mode
+                Rectangle {
+                    id: glassAlertBanner
+                    visible: weatherController.alertCount > 0
+                    Layout.fillWidth: true
+                    radius: 8
+                    readonly property var firstAlert: weatherController.activeAlerts.length > 0 ? weatherController.activeAlerts[0] : ({})
+                    readonly property bool severe: Boolean(firstAlert && (firstAlert.severity === "Extreme" || firstAlert.severity === "Severe"))
+                    color: severe ? Qt.alpha("#ef4444", 0.24) : Qt.alpha("#f59e0b", 0.24)
+                    border.color: severe ? Qt.alpha("#ef4444", 0.65) : Qt.alpha("#f59e0b", 0.65)
+                    implicitHeight: glassAlertRow.implicitHeight + 10
+
+                    RowLayout {
+                        id: glassAlertRow
+                        anchors.fill: parent
+                        anchors.margins: 5
+                        spacing: 6
+                        Kirigami.Icon {
+                            source: "dialog-warning"
+                            color: glassAlertBanner.severe ? "#ef4444" : "#f59e0b"
+                            implicitWidth: 16
+                            implicitHeight: 16
+                        }
+                        PlasmaComponents.Label {
+                            Layout.fillWidth: true
+                            text: {
+                                const ev = glassAlertBanner.firstAlert.headline || glassAlertBanner.firstAlert.event || "Weather Alert"
+                                return weatherController.alertCount > 1
+                                    ? (ev + " (+" + (weatherController.alertCount - 1) + ")")
+                                    : ev
+                            }
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: weatherController.openFullApp("dashboard")
                     }
                 }
 
@@ -355,6 +400,7 @@ PlasmoidItem {
                 PlasmaComponents.ComboBox {
                     id: cityCombo
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     model: weatherController.savedLocations
                     textRole: "displayName"
                     currentIndex: weatherController.settings.activeLocationIndex
@@ -442,46 +488,144 @@ PlasmoidItem {
                         width: parent.width
                         spacing: Kirigami.Units.smallSpacing
 
-                        // Compact severe weather alert banner
+                        // Expandable severe weather alert banner
                         Rectangle {
+                            id: widgetAlertBanner
                             visible: weatherController.alertCount > 0
                             Layout.fillWidth: true
                             radius: 8
                             readonly property var firstAlert: weatherController.activeAlerts.length > 0 ? weatherController.activeAlerts[0] : ({})
-                            readonly property bool severe: firstAlert && (firstAlert.severity === "Extreme" || firstAlert.severity === "Severe")
+                            readonly property bool severe: Boolean(firstAlert && (firstAlert.severity === "Extreme" || firstAlert.severity === "Severe"))
                             color: severe ? Qt.alpha("#ef4444", 0.18) : Qt.alpha("#f59e0b", 0.18)
                             border.color: severe ? Qt.alpha("#ef4444", 0.55) : Qt.alpha("#f59e0b", 0.55)
-                            implicitHeight: widgetAlertRow.implicitHeight + 12
+                            implicitHeight: widgetAlertCol.implicitHeight + 12
 
-                            RowLayout {
-                                id: widgetAlertRow
+                            ColumnLayout {
+                                id: widgetAlertCol
                                 anchors.fill: parent
                                 anchors.margins: 6
                                 spacing: 6
-                                Kirigami.Icon {
-                                    source: "dialog-warning"
-                                    color: parent.parent.severe ? "#ef4444" : "#f59e0b"
-                                    implicitWidth: 16
-                                    implicitHeight: 16
-                                }
-                                PlasmaComponents.Label {
-                                    Layout.fillWidth: true
-                                    text: {
-                                        const ev = parent.parent.firstAlert.event || "Weather Alert"
-                                        return weatherController.alertCount > 1
-                                            ? (ev + " (+" + (weatherController.alertCount - 1) + ")")
-                                            : ev
-                                    }
-                                    font.bold: true
-                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                    elide: Text.ElideRight
-                                }
-                            }
 
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: weatherController.openFullApp("dashboard")
+                                Item {
+                                    Layout.fillWidth: true
+                                    implicitHeight: widgetAlertHeaderRow.implicitHeight
+
+                                    RowLayout {
+                                        id: widgetAlertHeaderRow
+                                        anchors.fill: parent
+                                        spacing: 6
+
+                                        Kirigami.Icon {
+                                            source: "dialog-warning"
+                                            color: widgetAlertBanner.severe ? "#ef4444" : "#f59e0b"
+                                            implicitWidth: 16
+                                            implicitHeight: 16
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            PlasmaComponents.Label {
+                                                Layout.fillWidth: true
+                                                text: {
+                                                    const ev = widgetAlertBanner.firstAlert.event || "Weather Alert"
+                                                    return weatherController.alertCount > 1
+                                                        ? (ev + " (+" + (weatherController.alertCount - 1) + ")")
+                                                        : ev
+                                                }
+                                                font.bold: true
+                                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                                elide: Text.ElideRight
+                                            }
+                                            PlasmaComponents.Label {
+                                                visible: Boolean(widgetAlertBanner.firstAlert.area || widgetAlertBanner.firstAlert.expiresLabel)
+                                                Layout.fillWidth: true
+                                                text: {
+                                                    const p = []
+                                                    if (widgetAlertBanner.firstAlert.area) p.push(widgetAlertBanner.firstAlert.area)
+                                                    if (widgetAlertBanner.firstAlert.expiresLabel) p.push("Until " + widgetAlertBanner.firstAlert.expiresLabel)
+                                                    return p.join(" • ")
+                                                }
+                                                font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                                opacity: 0.78
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                        Kirigami.Icon {
+                                            source: fullRoot.alertsExpanded ? "arrow-up" : "arrow-down"
+                                            implicitWidth: 14
+                                            implicitHeight: 14
+                                            opacity: 0.75
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: fullRoot.alertsExpanded = !fullRoot.alertsExpanded
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: fullRoot.alertsExpanded
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Repeater {
+                                        model: weatherController.activeAlerts
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            radius: 6
+                                            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.55)
+                                            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+                                            implicitHeight: wAlertItemCol.implicitHeight + 10
+
+                                            ColumnLayout {
+                                                id: wAlertItemCol
+                                                anchors.fill: parent
+                                                anchors.margins: 6
+                                                spacing: 2
+
+                                                PlasmaComponents.Label {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.headline || modelData.event || "Weather Alert"
+                                                    font.bold: true
+                                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                                    wrapMode: Text.WordWrap
+                                                }
+                                                PlasmaComponents.Label {
+                                                    visible: Boolean(modelData.description && modelData.description.length > 0)
+                                                    Layout.fillWidth: true
+                                                    text: modelData.description || ""
+                                                    font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                                    opacity: 0.9
+                                                    wrapMode: Text.WordWrap
+                                                }
+                                                PlasmaComponents.Label {
+                                                    visible: Boolean(modelData.area || modelData.expiresLabel || modelData.source)
+                                                    Layout.fillWidth: true
+                                                    text: {
+                                                        const parts = []
+                                                        if (modelData.area) parts.push(modelData.area)
+                                                        if (modelData.expiresLabel) parts.push("Expires " + modelData.expiresLabel)
+                                                        if (modelData.source) parts.push(modelData.source)
+                                                        return parts.join(" • ")
+                                                    }
+                                                    font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                                    opacity: 0.7
+                                                    wrapMode: Text.WordWrap
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    PlasmaComponents.Button {
+                                        Layout.alignment: Qt.AlignRight
+                                        text: "Open Full App"
+                                        icon.name: "window-new"
+                                        onClicked: weatherController.openFullApp("dashboard")
+                                    }
+                                }
                             }
                         }
 

@@ -167,7 +167,7 @@ Kirigami.ScrollablePage {
                                 }
 
                                 QQC2.Label {
-                                    visible: modelData.area || modelData.expiresLabel
+                                    visible: Boolean(modelData.area || modelData.expiresLabel)
                                     text: (modelData.area ? modelData.area : "")
                                         + (modelData.expiresLabel ? ("  •  Expires " + modelData.expiresLabel) : "")
                                         + (modelData.source ? ("  •  " + modelData.source) : "")
@@ -178,7 +178,7 @@ Kirigami.ScrollablePage {
                                 }
 
                                 QQC2.Label {
-                                    visible: modelData.description && modelData.description.length > 0
+                                    visible: Boolean(modelData.description && modelData.description.length > 0)
                                     text: modelData.description || ""
                                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                                     wrapMode: Text.WordWrap

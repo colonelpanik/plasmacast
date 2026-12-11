@@ -207,6 +207,8 @@ private:
     void fetchCurrentAqi(const LocationInfo &location);
     void fetchMinutely15Nowcast(const LocationInfo &location);
     void fetchActiveAlerts(const LocationInfo &location);
+    void enrichMeteoalarmCapDetails(const QString &locId, const QString &capUrl);
+    void persistActiveAlertsToSnapshot();
     void sendDesktopNotification(const QString &title, const QString &body, bool urgent);
     static QString snapshotDirectoryPath();
     static QString snapshotFilePathForId(const QString &locationId);
