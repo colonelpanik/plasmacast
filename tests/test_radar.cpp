@@ -40,6 +40,50 @@ private Q_SLOTS:
         QVERIFY(frames.first().tileUrlTemplate.contains(QStringLiteral("-m50m")));
         QVERIFY(!frames.last().tileUrlTemplate.contains(QStringLiteral("-m")));
         QCOMPARE(frames.last().maxNativeZoom, 9);
+
+        // Tier 1 Official Future Radar: HRRR 3 km simulated reflectivity (+15m..+2h)
+        const auto withFuture = RadarTimelineModel::buildIemNexradFrames(nowUtc, true);
+        QCOMPARE(withFuture.size(), 19);
+        QVERIFY(!withFuture.at(10).isForecast);
+        QVERIFY(withFuture.at(11).isForecast);
+        QCOMPARE(withFuture.at(11).forecastKind, QStringLiteral("model"));
+        QCOMPARE(withFuture.at(11).forecastOffsetMinutes, 15);
+        QVERIFY(withFuture.at(11).tileUrlTemplate.contains(QStringLiteral("hrrr::REFD-F0015-0")));
+        QCOMPARE(withFuture.last().forecastOffsetMinutes, 120);
+        QVERIFY(withFuture.last().tileUrlTemplate.contains(QStringLiteral("hrrr::REFD-F0120-0")));
+    }
+
+    void testHybridFutureRadarTiers()
+    {
+        const QDateTime nowUtc(QDate(2026, 12, 11), QTime(8, 22, 0), QTimeZone::utc());
+
+        // Tier 1 Central EU: DWD RV-Product 1 km seamless nowcast
+        const auto dwdFuture = RadarTimelineModel::buildDwdEuropeFrames(nowUtc, true);
+        QCOMPARE(dwdFuture.size(), 16);
+        QVERIFY(!dwdFuture.at(7).isForecast);
+        QVERIFY(dwdFuture.at(8).isForecast);
+        QCOMPARE(dwdFuture.at(8).forecastKind, QStringLiteral("model"));
+        QVERIFY(dwdFuture.at(8).tileUrlTemplate.contains(QStringLiteral("Radar_rv_product_1x1km_ger")));
+        QCOMPARE(dwdFuture.last().forecastOffsetMinutes, 120);
+
+        // Tier 2 Optical-Flow fallback: EUMETSAT MTG & GeoMet Canada (+10m..+60m)
+        const auto eumFuture = RadarTimelineModel::buildEumetsatRainFrames(nowUtc, true);
+        QCOMPARE(eumFuture.size(), 15);
+        QVERIFY(!eumFuture.at(8).isForecast);
+        QVERIFY(eumFuture.at(9).isForecast);
+        QCOMPARE(eumFuture.at(9).forecastKind, QStringLiteral("advect"));
+        QCOMPARE(eumFuture.at(9).forecastOffsetMinutes, 10);
+        QCOMPARE(eumFuture.last().forecastOffsetMinutes, 60);
+
+        const auto caFuture = RadarTimelineModel::buildGeoMetCanadaFrames(nowUtc, true);
+        QCOMPARE(caFuture.size(), 14);
+        QVERIFY(caFuture.last().isForecast);
+        QCOMPARE(caFuture.last().forecastKind, QStringLiteral("advect"));
+
+        // HRRR cache TTL check
+        QCOMPARE(TileCache::ttlSecondsForUrl(
+                     QStringLiteral("https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F0030-0/6/18/24.png")),
+                 15LL * 60);
     }
 
     void testOwmLayerFrames()

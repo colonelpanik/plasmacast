@@ -66,6 +66,20 @@ Item {
         return root.controller && root.controller.radarModel ? root.controller.radarModel.attribution : ""
     }
 
+    function currentForecastKind() {
+        if (root.layerKind === "radar" && root.controller && root.controller.radarModel) {
+            return root.controller.radarModel.currentForecastKind
+        }
+        return ""
+    }
+
+    function currentForecastOffsetMinutes() {
+        if (root.layerKind === "radar" && root.controller && root.controller.radarModel) {
+            return root.controller.radarModel.currentForecastOffsetMinutes
+        }
+        return 0
+    }
+
     QtObject {
         id: mapBridge
         WebChannel.id: "mapBridge"
@@ -81,6 +95,8 @@ Item {
         property int radarMaxNativeZoom: root.currentTileMaxZoom()
         property double radarOpacity: root.currentTileOpacity()
         property string radarAttribution: root.currentTileAttribution()
+        property string radarForecastKind: root.currentForecastKind()
+        property int radarForecastOffsetMinutes: root.currentForecastOffsetMinutes()
         property double overlayOpacity: root.overlayOpacity
         property double initialZoom: root.controller && root.controller.settings ? root.controller.settings.lastMapZoom : 6.0
         property int forecastFrameIndex: root.forecastFrameIndex
@@ -95,7 +111,7 @@ Item {
         signal cityChanged(double lat, double lon, string name)
         signal savedCitiesUpdated(var pins)
         signal visualConfigChanged(var config)
-        signal radarFrameChanged(string tpl, var extraTpls, int maxZoom, double opacity, string attr)
+        signal radarFrameChanged(string tpl, var extraTpls, int maxZoom, double opacity, string attr, string forecastKind, int forecastOffsetMinutes)
         signal forecastFrameChanged(int idx)
         signal gridPayloadReceived(var grid)
         signal aqGridPayloadReceived(var grid)
@@ -162,6 +178,8 @@ Item {
             radarMaxNativeZoom: root.currentTileMaxZoom(),
             radarOpacity: root.currentTileOpacity(),
             radarAttribution: root.currentTileAttribution(),
+            radarForecastKind: root.currentForecastKind(),
+            radarForecastOffsetMinutes: root.currentForecastOffsetMinutes(),
             overlayOpacity: root.overlayOpacity,
             forecastFrameIndex: root.forecastFrameIndex,
             mapVisible: root.visible,
@@ -183,7 +201,9 @@ Item {
                                         root.overlayExtraTileUrlTemplates || [],
                                         root.overlayMaxNativeZoom,
                                         root.overlayOpacity,
-                                        root.overlayAttribution)
+                                        root.overlayAttribution,
+                                        "",
+                                        0)
         }
     }
     onOverlayExtraTileUrlTemplatesChanged: {
@@ -192,7 +212,9 @@ Item {
                                         root.overlayExtraTileUrlTemplates || [],
                                         root.overlayMaxNativeZoom,
                                         root.overlayOpacity,
-                                        root.overlayAttribution)
+                                        root.overlayAttribution,
+                                        "",
+                                        0)
         }
     }
     onForecastFrameIndexChanged: mapBridge.forecastFrameChanged(forecastFrameIndex)
@@ -234,7 +256,9 @@ Item {
                                             [],
                                             root.currentTileMaxZoom(),
                                             root.currentTileOpacity(),
-                                            root.currentTileAttribution())
+                                            root.currentTileAttribution(),
+                                            root.currentForecastKind(),
+                                            root.currentForecastOffsetMinutes())
             }
         }
         function onOpacityChanged() {
@@ -243,7 +267,9 @@ Item {
                                             [],
                                             root.currentTileMaxZoom(),
                                             root.currentTileOpacity(),
-                                            root.currentTileAttribution())
+                                            root.currentTileAttribution(),
+                                            root.currentForecastKind(),
+                                            root.currentForecastOffsetMinutes())
             }
         }
         function onSourceChanged() {
@@ -252,7 +278,9 @@ Item {
                                             [],
                                             root.currentTileMaxZoom(),
                                             root.currentTileOpacity(),
-                                            root.currentTileAttribution())
+                                            root.currentTileAttribution(),
+                                            root.currentForecastKind(),
+                                            root.currentForecastOffsetMinutes())
             }
         }
     }

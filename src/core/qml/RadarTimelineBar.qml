@@ -54,7 +54,8 @@ Rectangle {
                         root.radar.stepBackward()
                     }
                 }
-                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                QQC2.ToolTip.visible: hovered && !pressed
                 QQC2.ToolTip.text: "Previous frame"
             }
 
@@ -62,7 +63,8 @@ Rectangle {
                 icon.name: root.radar && root.radar.playing ? "media-playback-pause" : "media-playback-start"
                 enabled: root.radar && root.radar.count > 1
                 onClicked: if (root.radar) root.radar.togglePlayback()
-                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                QQC2.ToolTip.visible: hovered && !pressed
                 QQC2.ToolTip.text: root.radar && root.radar.playing ? "Pause radar loop" : "Play radar loop"
             }
 
@@ -75,7 +77,8 @@ Rectangle {
                         root.radar.stepForward()
                     }
                 }
-                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                QQC2.ToolTip.visible: hovered && !pressed
                 QQC2.ToolTip.text: "Next frame"
             }
 
@@ -86,41 +89,126 @@ Rectangle {
                 font.bold: true
                 font.pointSize: Kirigami.Theme.smallFont.pointSize
                 onClicked: root.cycleSpeed()
-                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                QQC2.ToolTip.visible: hovered && !pressed
                 QQC2.ToolTip.text: "Cycle playback speed (0.5× / 1× / 2×)"
             }
 
-            QQC2.Slider {
-                id: frameSlider
+            Item {
                 Layout.fillWidth: true
-                from: 0
-                to: root.radar && root.radar.count > 1 ? root.radar.count - 1 : 1
-                stepSize: 1
-                snapMode: QQC2.Slider.SnapAlways
-                enabled: root.radar && root.radar.count > 1
-                value: root.radar ? root.radar.currentIndex : 0
-                onMoved: if (root.radar) root.radar.currentIndex = Math.round(value)
+                implicitHeight: frameSlider.implicitHeight + (root.radar && root.radar.hasForecastFrames ? 8 : 0)
+
+                readonly property real nowFraction: (root.radar && root.radar.count > 1)
+                    ? Math.max(0.0, Math.min(1.0, root.radar.nowIndex / (root.radar.count - 1)))
+                    : 1.0
+
+                // Subtle Past (blue) | Future (amber/purple) timeline guide bar + NOW divider tick
+                Item {
+                    visible: Boolean(root.radar && root.radar.hasForecastFrames && root.radar.count > 1)
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    anchors.bottom: parent.bottom
+                    height: 6
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(0, parent.width * parent.parent.nowFraction)
+                        height: 3
+                        radius: 1.5
+                        color: Qt.alpha("#38bdf8", 0.55)
+                    }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Math.max(0, parent.width * parent.parent.nowFraction)
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 3
+                        radius: 1.5
+                        color: root.radar && root.radar.currentForecastKind === "advect"
+                            ? Qt.alpha("#a855f7", 0.62)
+                            : Qt.alpha("#f59e0b", 0.65)
+                    }
+                    Rectangle {
+                        x: Math.round(parent.width * parent.parent.nowFraction) - 1
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2
+                        height: 7
+                        radius: 1
+                        color: Kirigami.Theme.textColor
+                        opacity: 0.75
+                    }
+                }
+
+                QQC2.Slider {
+                    id: frameSlider
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    from: 0
+                    to: root.radar && root.radar.count > 1 ? root.radar.count - 1 : 1
+                    stepSize: 1
+                    snapMode: QQC2.Slider.SnapAlways
+                    enabled: root.radar && root.radar.count > 1
+                    value: root.radar ? root.radar.currentIndex : 0
+                    onMoved: if (root.radar) root.radar.currentIndex = Math.round(value)
+                }
             }
 
             Rectangle {
                 radius: 5
-                color: Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
+                readonly property bool isFc: Boolean(root.radar && root.radar.currentIsForecast)
+                readonly property bool isAdvect: Boolean(root.radar && root.radar.currentForecastKind === "advect")
+                color: isFc
+                    ? (isAdvect ? Qt.alpha("#a855f7", 0.24) : Qt.alpha("#f59e0b", 0.24))
+                    : Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
+                border.color: isFc
+                    ? (isAdvect ? Qt.alpha("#a855f7", 0.55) : Qt.alpha("#f59e0b", 0.55))
+                    : "transparent"
+                border.width: isFc ? 1 : 0
                 implicitWidth: tsLabel.implicitWidth + 14
                 implicitHeight: tsLabel.implicitHeight + 6
 
                 QQC2.Label {
                     id: tsLabel
                     anchors.centerIn: parent
-                    text: root.radar ? root.radar.currentTimestampLabel : "--:--"
+                    text: {
+                        if (!root.radar) return "--:--"
+                        const base = root.radar.currentTimestampLabel
+                        if (root.radar.currentIsForecast) {
+                            if (root.compact) return base
+                            return base + (root.radar.currentForecastKind === "advect" ? " • Projected" : " • Forecast")
+                        }
+                        if (root.radar.hasForecastFrames && root.radar.currentIndex === root.radar.nowIndex) {
+                            return "Now (" + base + ")"
+                        }
+                        return base
+                    }
                     font.bold: true
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                 }
             }
 
             QQC2.ToolButton {
+                visible: root.radar && root.radar.activeSource !== "owm" && root.radar.activeSource !== "eumetsat_lightning"
+                checkable: true
+                checked: Boolean(root.radar && root.radar.futureRadarEnabled)
+                text: root.compact ? "+Fut" : "Future"
+                font.bold: checked
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                onClicked: if (root.radar) root.radar.futureRadarEnabled = checked
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                QQC2.ToolTip.visible: hovered && !pressed
+                QQC2.ToolTip.text: "Toggle Future Radar predictions (HRRR / DWD RV official + Optical-Flow fallback)"
+            }
+
+            QQC2.ToolButton {
                 icon.name: "view-refresh"
                 onClicked: if (root.radar) root.radar.refresh()
-                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                QQC2.ToolTip.visible: hovered && !pressed
                 QQC2.ToolTip.text: "Refresh radar frames"
             }
         }

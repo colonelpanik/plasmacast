@@ -70,6 +70,12 @@ QVariant RadarTimelineModel::data(const QModelIndex &index, int role) const
         return f.maxNativeZoom;
     case SourceRole:
         return f.source;
+    case IsForecastRole:
+        return f.isForecast;
+    case ForecastKindRole:
+        return f.forecastKind;
+    case ForecastOffsetMinutesRole:
+        return f.forecastOffsetMinutes;
     default:
         return {};
     }
@@ -83,6 +89,9 @@ QHash<int, QByteArray> RadarTimelineModel::roleNames() const
         {TileUrlTemplateRole, QByteArrayLiteral("tileUrlTemplate")},
         {MaxNativeZoomRole, QByteArrayLiteral("maxNativeZoom")},
         {SourceRole, QByteArrayLiteral("source")},
+        {IsForecastRole, QByteArrayLiteral("isForecast")},
+        {ForecastKindRole, QByteArrayLiteral("forecastKind")},
+        {ForecastOffsetMinutesRole, QByteArrayLiteral("forecastOffsetMinutes")},
     };
 }
 
@@ -97,6 +106,7 @@ void RadarTimelineModel::setCurrentIndex(int index)
     }
     m_currentIndex = clamped;
     Q_EMIT currentFrameChanged();
+    Q_EMIT attributionChanged();
 }
 
 void RadarTimelineModel::setPlaying(bool playing)
@@ -124,6 +134,7 @@ void RadarTimelineModel::setActiveSource(const QString &source)
     m_activeSource = source;
     clearRateLimit();
     Q_EMIT sourceChanged();
+    Q_EMIT attributionChanged();
     refresh();
 }
 
@@ -196,8 +207,66 @@ QString RadarTimelineModel::currentTimestampLabel() const
     return QStringLiteral("--:--");
 }
 
+bool RadarTimelineModel::currentIsForecast() const
+{
+    if (m_currentIndex >= 0 && m_currentIndex < m_frames.size()) {
+        return m_frames.at(m_currentIndex).isForecast;
+    }
+    return false;
+}
+
+QString RadarTimelineModel::currentForecastKind() const
+{
+    if (m_currentIndex >= 0 && m_currentIndex < m_frames.size()) {
+        return m_frames.at(m_currentIndex).forecastKind;
+    }
+    return {};
+}
+
+int RadarTimelineModel::currentForecastOffsetMinutes() const
+{
+    if (m_currentIndex >= 0 && m_currentIndex < m_frames.size()) {
+        return m_frames.at(m_currentIndex).forecastOffsetMinutes;
+    }
+    return 0;
+}
+
+bool RadarTimelineModel::hasForecastFrames() const
+{
+    for (const RadarFrame &f : m_frames) {
+        if (f.isForecast) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void RadarTimelineModel::setFutureRadarEnabled(bool enabled)
+{
+    if (m_futureRadarEnabled == enabled) {
+        return;
+    }
+    m_futureRadarEnabled = enabled;
+    Q_EMIT futureRadarEnabledChanged();
+    refresh();
+}
+
 QString RadarTimelineModel::attribution() const
 {
+    if (currentIsForecast()) {
+        const QString kind = currentForecastKind();
+        if (kind == QStringLiteral("model")) {
+            if (m_activeSource == QStringLiteral("nexrad")) {
+                return QStringLiteral("Future Radar: NOAA / IEM HRRR 3km (+15m..+2h)");
+            }
+            if (m_activeSource == QStringLiteral("dwd_eu")) {
+                return QStringLiteral("Future Radar: DWD RV 1km Nowcast (+15m..+2h)");
+            }
+        }
+        if (kind == QStringLiteral("advect")) {
+            return QStringLiteral("Projected Radar: Optical-Flow Nowcast (+10m..+60m)");
+        }
+    }
     if (m_activeSource == QStringLiteral("eumetsat_rain")) {
         return QStringLiteral("Rain: EUMETSAT MTG (Europe/Africa, 10m)");
     }
@@ -230,6 +299,9 @@ QVariantList RadarTimelineModel::framesAsVariant() const
             {QStringLiteral("tileUrlTemplate"), f.tileUrlTemplate},
             {QStringLiteral("maxNativeZoom"), f.maxNativeZoom},
             {QStringLiteral("source"), f.source},
+            {QStringLiteral("isForecast"), f.isForecast},
+            {QStringLiteral("forecastKind"), f.forecastKind},
+            {QStringLiteral("forecastOffsetMinutes"), f.forecastOffsetMinutes},
         });
     }
     return out;
@@ -247,7 +319,7 @@ void RadarTimelineModel::refresh()
 
     if (m_activeSource == QStringLiteral("eumetsat_rain")) {
         setError({});
-        setFrames(buildEumetsatRainFrames(QDateTime::currentDateTimeUtc()));
+        setFrames(buildEumetsatRainFrames(QDateTime::currentDateTimeUtc(), m_futureRadarEnabled));
         return;
     }
 
@@ -259,19 +331,19 @@ void RadarTimelineModel::refresh()
 
     if (m_activeSource == QStringLiteral("dwd_eu")) {
         setError({});
-        setFrames(buildDwdEuropeFrames(QDateTime::currentDateTimeUtc()));
+        setFrames(buildDwdEuropeFrames(QDateTime::currentDateTimeUtc(), m_futureRadarEnabled));
         return;
     }
 
     if (m_activeSource == QStringLiteral("nexrad")) {
         setError({});
-        setFrames(buildIemNexradFrames(QDateTime::currentDateTimeUtc()));
+        setFrames(buildIemNexradFrames(QDateTime::currentDateTimeUtc(), m_futureRadarEnabled));
         return;
     }
 
     if (m_activeSource == QStringLiteral("geomet_ca")) {
         setError({});
-        setFrames(buildGeoMetCanadaFrames(QDateTime::currentDateTimeUtc()));
+        setFrames(buildGeoMetCanadaFrames(QDateTime::currentDateTimeUtc(), m_futureRadarEnabled));
         return;
     }
 
@@ -408,7 +480,7 @@ void RadarTimelineModel::fetchRainViewer()
         }
 
         QString err;
-        const QVector<RadarFrame> frames = parseRainViewerManifest(reply->readAll(), &err);
+        const QVector<RadarFrame> frames = parseRainViewerManifest(reply->readAll(), &err, m_futureRadarEnabled);
         if (!err.isEmpty()) {
             setError(err);
             return;
@@ -422,7 +494,13 @@ void RadarTimelineModel::setFrames(const QVector<RadarFrame> &frames)
 {
     beginResetModel();
     m_frames = frames;
-    m_currentIndex = m_frames.isEmpty() ? 0 : static_cast<int>(m_frames.size()) - 1;
+    m_nowIndex = 0;
+    for (int i = 0; i < m_frames.size(); ++i) {
+        if (!m_frames.at(i).isForecast) {
+            m_nowIndex = i;
+        }
+    }
+    m_currentIndex = m_frames.isEmpty() ? 0 : m_nowIndex;
     endResetModel();
 
     if (m_frames.size() <= 1 && m_playing) {
@@ -431,6 +509,7 @@ void RadarTimelineModel::setFrames(const QVector<RadarFrame> &frames)
 
     Q_EMIT framesChanged();
     Q_EMIT currentFrameChanged();
+    Q_EMIT attributionChanged();
 }
 
 void RadarTimelineModel::setError(const QString &err)
@@ -442,8 +521,31 @@ void RadarTimelineModel::setError(const QString &err)
     Q_EMIT errorChanged();
 }
 
+void RadarTimelineModel::appendOpticalFlowForecastFrames(QVector<RadarFrame> &frames, int stepMinutes, int count)
+{
+    if (frames.size() < 2 || stepMinutes <= 0 || count <= 0) {
+        return;
+    }
+    const RadarFrame latest = frames.last();
+    for (int i = 1; i <= count; ++i) {
+        const int mins = i * stepMinutes;
+        const QDateTime ts = latest.timestampUtc.addSecs(mins * 60);
+        RadarFrame f;
+        f.timestampUtc = ts;
+        f.label = QStringLiteral("+%1m (%2)").arg(mins).arg(ts.toLocalTime().toString(QStringLiteral("HH:mm")));
+        f.tileUrlTemplate = latest.tileUrlTemplate;
+        f.maxNativeZoom = latest.maxNativeZoom;
+        f.source = latest.source;
+        f.isForecast = true;
+        f.forecastKind = QStringLiteral("advect");
+        f.forecastOffsetMinutes = mins;
+        frames.append(f);
+    }
+}
+
 QVector<RadarFrame> RadarTimelineModel::parseRainViewerManifest(const QByteArray &data,
-                                                                QString *errorOut)
+                                                                QString *errorOut,
+                                                                bool includeFuture)
 {
     QVector<RadarFrame> result;
     QJsonParseError jsonErr;
@@ -487,20 +589,22 @@ QVector<RadarFrame> RadarTimelineModel::parseRainViewerManifest(const QByteArray
 
     if (result.isEmpty() && errorOut) {
         *errorOut = QStringLiteral("No radar frames returned by RainViewer.");
+    } else if (includeFuture && result.size() >= 2) {
+        appendOpticalFlowForecastFrames(result, 10, 6);
     }
     return result;
 }
 
-QVector<RadarFrame> RadarTimelineModel::buildIemNexradFrames(const QDateTime &nowUtc)
+QVector<RadarFrame> RadarTimelineModel::buildIemNexradFrames(const QDateTime &nowUtc, bool includeFuture)
 {
     QVector<RadarFrame> frames;
-    // Align to 5-minute intervals: -50m .. -05m + latest (11 frames total)
+    // Align to 5-minute intervals: -50m .. -05m + latest (11 observed frames)
     const qint64 secs = nowUtc.toSecsSinceEpoch();
     const qint64 alignedSecs = (secs / 300) * 300;
     const QDateTime baseUtc = QDateTime::fromSecsSinceEpoch(alignedSecs, QTimeZone::utc());
 
     static const QVector<int> offsets = {50, 45, 40, 35, 30, 25, 20, 15, 10, 5, 0};
-    frames.reserve(offsets.size());
+    frames.reserve(offsets.size() + (includeFuture ? 8 : 0));
 
     for (int minsAgo : offsets) {
         RadarFrame f;
@@ -517,10 +621,31 @@ QVector<RadarFrame> RadarTimelineModel::buildIemNexradFrames(const QDateTime &no
         f.source = QStringLiteral("nexrad");
         frames.append(f);
     }
+
+    // Tier 1 Official Future Radar: IEM / NOAA HRRR 3 km Simulated Composite Reflectivity (+15m..+2h)
+    if (includeFuture) {
+        static const QVector<int> futureMins = {15, 30, 45, 60, 75, 90, 105, 120};
+        for (int minsAhead : futureMins) {
+            const QDateTime ts = baseUtc.addSecs(minsAhead * 60);
+            RadarFrame f;
+            f.timestampUtc = ts;
+            f.label = QStringLiteral("+%1m (%2)").arg(minsAhead).arg(ts.toLocalTime().toString(QStringLiteral("HH:mm")));
+            f.tileUrlTemplate = QStringLiteral(
+                                    "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/"
+                                    "hrrr::REFD-F%1-0/{z}/{x}/{y}.png")
+                                    .arg(minsAhead, 4, 10, QLatin1Char('0'));
+            f.maxNativeZoom = 8;
+            f.source = QStringLiteral("nexrad");
+            f.isForecast = true;
+            f.forecastKind = QStringLiteral("model");
+            f.forecastOffsetMinutes = minsAhead;
+            frames.append(f);
+        }
+    }
     return frames;
 }
 
-QVector<RadarFrame> RadarTimelineModel::buildEumetsatRainFrames(const QDateTime &nowUtc)
+QVector<RadarFrame> RadarTimelineModel::buildEumetsatRainFrames(const QDateTime &nowUtc, bool includeFuture)
 {
     // EUMETSAT MTG H40B publishes 10-minute precipitation rate slices (~30m latency)
     const qint64 secs = nowUtc.toSecsSinceEpoch() - 30 * 60;
@@ -528,7 +653,7 @@ QVector<RadarFrame> RadarTimelineModel::buildEumetsatRainFrames(const QDateTime 
     const QDateTime latestUtc = QDateTime::fromSecsSinceEpoch(aligned, QTimeZone::utc());
 
     QVector<RadarFrame> frames;
-    frames.reserve(9);
+    frames.reserve(9 + (includeFuture ? 6 : 0));
     for (int i = 8; i >= 0; --i) {
         const QDateTime ts = latestUtc.addSecs(-i * 600);
         RadarFrame f;
@@ -544,6 +669,9 @@ QVector<RadarFrame> RadarTimelineModel::buildEumetsatRainFrames(const QDateTime 
         f.maxNativeZoom = 7;
         f.source = QStringLiteral("eumetsat_rain");
         frames.append(f);
+    }
+    if (includeFuture) {
+        appendOpticalFlowForecastFrames(frames, 10, 6);
     }
     return frames;
 }
@@ -778,7 +906,7 @@ QVector<RadarFrame> RadarTimelineModel::buildWaqiAirQualityFrames(const QDateTim
     return {f};
 }
 
-QVector<RadarFrame> RadarTimelineModel::buildDwdEuropeFrames(const QDateTime &nowUtc)
+QVector<RadarFrame> RadarTimelineModel::buildDwdEuropeFrames(const QDateTime &nowUtc, bool includeFuture)
 {
     // DWD Niederschlagsradar 1km composite updates every 5 minutes (~10m latency)
     const qint64 secs = nowUtc.toSecsSinceEpoch() - 10 * 60;
@@ -786,7 +914,7 @@ QVector<RadarFrame> RadarTimelineModel::buildDwdEuropeFrames(const QDateTime &no
     const QDateTime latestUtc = QDateTime::fromSecsSinceEpoch(aligned, QTimeZone::utc());
 
     QVector<RadarFrame> frames;
-    frames.reserve(8);
+    frames.reserve(8 + (includeFuture ? 8 : 0));
     for (int i = 7; i >= 0; --i) {
         const QDateTime ts = latestUtc.addSecs(-i * 300);
         RadarFrame f;
@@ -803,10 +931,34 @@ QVector<RadarFrame> RadarTimelineModel::buildDwdEuropeFrames(const QDateTime &no
         f.source = QStringLiteral("dwd_eu");
         frames.append(f);
     }
+
+    // Tier 1 Official Future Radar: DWD RV-Product 1 km seamless radar + ICON-D2 nowcast (+15m..+2h)
+    if (includeFuture) {
+        static const QVector<int> futureMins = {15, 30, 45, 60, 75, 90, 105, 120};
+        for (int minsAhead : futureMins) {
+            const QDateTime ts = latestUtc.addSecs(minsAhead * 60);
+            const QString iso = ts.toString(QStringLiteral("yyyy-MM-dd'T'HH:mm:00.000'Z'"));
+            RadarFrame f;
+            f.timestampUtc = ts;
+            f.label = QStringLiteral("+%1m (%2)").arg(minsAhead).arg(ts.toLocalTime().toString(QStringLiteral("HH:mm")));
+            f.tileUrlTemplate = QStringLiteral(
+                                    "https://maps.dwd.de/geoserver/dwd/wms?service=WMS&version=1.1.1"
+                                    "&request=GetMap&layers=dwd:Radar_rv_product_1x1km_ger&styles=&srs=EPSG:3857"
+                                    "&bbox={bbox3857}&width=256&height=256&format=image/png"
+                                    "&transparent=true&time=%1")
+                                    .arg(iso);
+            f.maxNativeZoom = 9;
+            f.source = QStringLiteral("dwd_eu");
+            f.isForecast = true;
+            f.forecastKind = QStringLiteral("model");
+            f.forecastOffsetMinutes = minsAhead;
+            frames.append(f);
+        }
+    }
     return frames;
 }
 
-QVector<RadarFrame> RadarTimelineModel::buildGeoMetCanadaFrames(const QDateTime &nowUtc)
+QVector<RadarFrame> RadarTimelineModel::buildGeoMetCanadaFrames(const QDateTime &nowUtc, bool includeFuture)
 {
     // MSC GeoMet Canada 1km rain radar updates every 6 minutes (~12m latency)
     const qint64 secs = nowUtc.toSecsSinceEpoch() - 12 * 60;
@@ -814,7 +966,7 @@ QVector<RadarFrame> RadarTimelineModel::buildGeoMetCanadaFrames(const QDateTime 
     const QDateTime latestUtc = QDateTime::fromSecsSinceEpoch(aligned, QTimeZone::utc());
 
     QVector<RadarFrame> frames;
-    frames.reserve(8);
+    frames.reserve(8 + (includeFuture ? 6 : 0));
     for (int i = 7; i >= 0; --i) {
         const QDateTime ts = latestUtc.addSecs(-i * 360);
         RadarFrame f;
@@ -830,6 +982,9 @@ QVector<RadarFrame> RadarTimelineModel::buildGeoMetCanadaFrames(const QDateTime 
         f.maxNativeZoom = 9;
         f.source = QStringLiteral("geomet_ca");
         frames.append(f);
+    }
+    if (includeFuture) {
+        appendOpticalFlowForecastFrames(frames, 10, 6);
     }
     return frames;
 }

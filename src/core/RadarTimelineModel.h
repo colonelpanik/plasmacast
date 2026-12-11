@@ -22,6 +22,9 @@ struct RadarFrame {
     QStringList extraTileUrlTemplates;
     int maxNativeZoom = 7;
     QString source;
+    bool isForecast = false;
+    QString forecastKind; // "" (observed) | "model" (Tier 1 HRRR/DWD RV) | "advect" (Tier 2 optical-flow)
+    int forecastOffsetMinutes = 0;
 };
 
 class RadarTimelineModel : public QAbstractListModel {
@@ -40,7 +43,13 @@ class RadarTimelineModel : public QAbstractListModel {
     Q_PROPERTY(QString currentTileUrlTemplate READ currentTileUrlTemplate NOTIFY currentFrameChanged)
     Q_PROPERTY(int currentMaxNativeZoom READ currentMaxNativeZoom NOTIFY currentFrameChanged)
     Q_PROPERTY(QString currentTimestampLabel READ currentTimestampLabel NOTIFY currentFrameChanged)
-    Q_PROPERTY(QString attribution READ attribution NOTIFY sourceChanged)
+    Q_PROPERTY(bool currentIsForecast READ currentIsForecast NOTIFY currentFrameChanged)
+    Q_PROPERTY(QString currentForecastKind READ currentForecastKind NOTIFY currentFrameChanged)
+    Q_PROPERTY(int currentForecastOffsetMinutes READ currentForecastOffsetMinutes NOTIFY currentFrameChanged)
+    Q_PROPERTY(int nowIndex READ nowIndex NOTIFY framesChanged)
+    Q_PROPERTY(bool hasForecastFrames READ hasForecastFrames NOTIFY framesChanged)
+    Q_PROPERTY(bool futureRadarEnabled READ futureRadarEnabled WRITE setFutureRadarEnabled NOTIFY futureRadarEnabledChanged)
+    Q_PROPERTY(QString attribution READ attribution NOTIFY attributionChanged)
     Q_PROPERTY(QVariantList framesAsVariant READ framesAsVariant NOTIFY framesChanged)
     Q_PROPERTY(bool rateLimited READ rateLimited NOTIFY rateLimitChanged)
     Q_PROPERTY(int rateLimitSecondsRemaining READ rateLimitSecondsRemaining NOTIFY rateLimitChanged)
@@ -53,6 +62,9 @@ public:
         TileUrlTemplateRole,
         MaxNativeZoomRole,
         SourceRole,
+        IsForecastRole,
+        ForecastKindRole,
+        ForecastOffsetMinutesRole,
     };
 
     explicit RadarTimelineModel(QNetworkAccessManager *nam, QObject *parent = nullptr);
@@ -87,6 +99,13 @@ public:
     QString currentTileUrlTemplate() const;
     int currentMaxNativeZoom() const;
     QString currentTimestampLabel() const;
+    bool currentIsForecast() const;
+    QString currentForecastKind() const;
+    int currentForecastOffsetMinutes() const;
+    int nowIndex() const { return m_nowIndex; }
+    bool hasForecastFrames() const;
+    bool futureRadarEnabled() const { return m_futureRadarEnabled; }
+    void setFutureRadarEnabled(bool enabled);
     QString attribution() const;
     QVariantList framesAsVariant() const;
     bool rateLimited() const { return m_rateLimitSeconds > 0; }
@@ -101,9 +120,10 @@ public:
     Q_INVOKABLE void clearRateLimit();
 
     static QVector<RadarFrame> parseRainViewerManifest(const QByteArray &data,
-                                                       QString *errorOut = nullptr);
-    static QVector<RadarFrame> buildIemNexradFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildEumetsatRainFrames(const QDateTime &nowUtc);
+                                                       QString *errorOut = nullptr,
+                                                       bool includeFuture = false);
+    static QVector<RadarFrame> buildIemNexradFrames(const QDateTime &nowUtc, bool includeFuture = false);
+    static QVector<RadarFrame> buildEumetsatRainFrames(const QDateTime &nowUtc, bool includeFuture = false);
     static QVector<RadarFrame> buildEumetsatLightningFrames(const QDateTime &nowUtc);
     static QVector<RadarFrame> buildEumetsatIrSatelliteFrames(const QDateTime &nowUtc);
     static QVector<RadarFrame> buildEumetsatDustRgbFrames(const QDateTime &nowUtc);
@@ -114,8 +134,9 @@ public:
     static QVector<RadarFrame> buildHimawariSatelliteFrames(const QDateTime &nowUtc);
     static QVector<RadarFrame> buildNoaaUsWarningsFrames(const QDateTime &nowUtc);
     static QVector<RadarFrame> buildWaqiAirQualityFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildDwdEuropeFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildGeoMetCanadaFrames(const QDateTime &nowUtc);
+    static QVector<RadarFrame> buildDwdEuropeFrames(const QDateTime &nowUtc, bool includeFuture = false);
+    static QVector<RadarFrame> buildGeoMetCanadaFrames(const QDateTime &nowUtc, bool includeFuture = false);
+    static void appendOpticalFlowForecastFrames(QVector<RadarFrame> &frames, int stepMinutes = 10, int count = 6);
     static QVector<RadarFrame> buildGeoMetGdpsFrames(const QString &wmsLayer,
                                                      const QDateTime &nowUtc,
                                                      const QStringList &extraWmsLayers = {});
@@ -133,6 +154,8 @@ Q_SIGNALS:
     void loadingChanged();
     void errorChanged();
     void sourceChanged();
+    void attributionChanged();
+    void futureRadarEnabledChanged();
     void opacityChanged();
     void playbackIntervalChanged();
     void rateLimitChanged();
@@ -153,6 +176,8 @@ private:
 
     QVector<RadarFrame> m_frames;
     int m_currentIndex = 0;
+    int m_nowIndex = 0;
+    bool m_futureRadarEnabled = true;
     bool m_playing = false;
     bool m_loading = false;
     int m_rateLimitSeconds = 0;

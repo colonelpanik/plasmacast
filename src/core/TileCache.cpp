@@ -77,10 +77,13 @@ qint64 TileCache::ttlSecondsForUrl(const QString &url)
         return 3LL * 3600;
     }
 
-    // IEM NEXRAD: historical -mXXm frames (3 hours) vs rolling latest frame (5 min)
+    // IEM NEXRAD: historical -mXXm frames (3 hours), HRRR future reflectivity (15 min), rolling latest (5 min)
     if (low.contains(QStringLiteral("mesonet.agron.iastate.edu"))) {
         if (low.contains(QStringLiteral("-m"))) {
             return 3LL * 3600;
+        }
+        if (low.contains(QStringLiteral("hrrr::refd"))) {
+            return 15LL * 60;
         }
         return 5LL * 60;
     }
