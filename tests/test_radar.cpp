@@ -66,24 +66,43 @@ private Q_SLOTS:
         QVERIFY(dwdFuture.at(8).tileUrlTemplate.contains(QStringLiteral("Radar_rv_product_1x1km_ger")));
         QCOMPARE(dwdFuture.last().forecastOffsetMinutes, 120);
 
-        // Tier 2 Optical-Flow fallback: EUMETSAT MTG & GeoMet Canada (+10m..+60m)
+        // Tier 2 STEPS-style Blended Nowcast: EUMETSAT MTG, FMI Finland & GeoMet Canada (+10m..+120m)
         const auto eumFuture = MapLayerCatalog::buildEumetsatRainFrames(nowUtc, true);
-        QCOMPARE(eumFuture.size(), 15);
+        QCOMPARE(eumFuture.size(), 18);
         QVERIFY(!eumFuture.at(8).isForecast);
         QVERIFY(eumFuture.at(9).isForecast);
-        QCOMPARE(eumFuture.at(9).forecastKind, QStringLiteral("advect"));
+        QCOMPARE(eumFuture.at(9).forecastKind, QStringLiteral("blend"));
         QCOMPARE(eumFuture.at(9).forecastOffsetMinutes, 10);
-        QCOMPARE(eumFuture.last().forecastOffsetMinutes, 60);
+        QVERIFY(eumFuture.at(9).nwpTileUrlTemplate.contains(QStringLiteral("GDPS_15km_PrecipRate")));
+        QVERIFY(eumFuture.at(9).nwpHourFraction >= 0.0 && eumFuture.at(9).nwpHourFraction < 1.0);
+        QCOMPARE(eumFuture.last().forecastOffsetMinutes, 120);
+
+        const auto fmiFuture = MapLayerCatalog::buildFmiFinlandFrames(nowUtc, true);
+        QCOMPARE(fmiFuture.size(), 19);
+        QVERIFY(!fmiFuture.at(9).isForecast);
+        QVERIFY(fmiFuture.first().tileUrlTemplate.contains(QStringLiteral("Radar:suomi_dbz_eureffin")));
+        QVERIFY(fmiFuture.at(10).isForecast);
+        QCOMPARE(fmiFuture.at(10).forecastKind, QStringLiteral("blend"));
+        QCOMPARE(fmiFuture.last().forecastOffsetMinutes, 120);
 
         const auto caFuture = MapLayerCatalog::buildGeoMetCanadaFrames(nowUtc, true);
-        QCOMPARE(caFuture.size(), 14);
+        QCOMPARE(caFuture.size(), 17);
         QVERIFY(caFuture.last().isForecast);
-        QCOMPARE(caFuture.last().forecastKind, QStringLiteral("advect"));
+        QCOMPARE(caFuture.last().forecastKind, QStringLiteral("blend"));
+        QVERIFY(caFuture.last().nwpTileUrlTemplate.contains(QStringLiteral("HRDPS.CONTINENTAL_RT")));
+        QCOMPARE(caFuture.last().nwpMaxNativeZoom, 8);
+        QCOMPARE(caFuture.last().forecastOffsetMinutes, 120);
 
-        // HRRR cache TTL check
+        // HRRR, FMI, and HRDPS cache TTL checks
         QCOMPARE(TileCache::ttlSecondsForUrl(
                      QStringLiteral("https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F0030-0/6/18/24.png")),
                  15LL * 60);
+        QCOMPARE(TileCache::ttlSecondsForUrl(
+                     QStringLiteral("https://openwms.fmi.fi/geoserver/Radar/wms?layers=Radar:suomi_dbz_eureffin&time=2026-12-12T15:30:00.000Z")),
+                 3LL * 3600);
+        QCOMPARE(TileCache::ttlSecondsForUrl(
+                     QStringLiteral("https://geo.weather.gc.ca/geomet?LAYERS=HRDPS.CONTINENTAL_RT&TIME=2026-12-12T16:00:00Z")),
+                 3LL * 3600);
     }
 
     void testOwmLayerFrames()
@@ -137,6 +156,20 @@ private Q_SLOTS:
 
     void testAutoLocationDetection()
     {
+        LocationInfo helsinki;
+        helsinki.name = QStringLiteral("Helsinki");
+        helsinki.countryCode = QStringLiteral("FI");
+        helsinki.latitude = 60.1699;
+        helsinki.longitude = 24.9384;
+        QCOMPARE(MapLayerCatalog::detectBestFreeSource(helsinki), QStringLiteral("fmi_fi"));
+
+        LocationInfo berlin;
+        berlin.name = QStringLiteral("Berlin");
+        berlin.countryCode = QStringLiteral("DE");
+        berlin.latitude = 52.5200;
+        berlin.longitude = 13.4050;
+        QCOMPARE(MapLayerCatalog::detectBestFreeSource(berlin), QStringLiteral("dwd_eu"));
+
         LocationInfo paris;
         paris.name = QStringLiteral("Paris");
         paris.countryCode = QStringLiteral("FR");

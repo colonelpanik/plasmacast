@@ -10,6 +10,7 @@
   M.PARTICLE_COUNT = 1600;
   M.MAX_CACHE = 3000;
   M.GRID_TTL_MS = 20 * 60 * 1000;
+  M.STEERING_TTL_MS = 30 * 60 * 1000;
   M.USE_PERSISTENT_TILE_SCHEME = (window.location && window.location.protocol === "qrc:");
 
   M.container = document.getElementById("mapContainer");
@@ -75,6 +76,12 @@
     radarAttr: "",
     radarForecastKind: "",
     radarForecastOffsetMinutes: 0,
+    radarNwpTpl: "",
+    radarNwpNextTpl: "",
+    radarNwpHourFrac: 0.0,
+    radarNwpMaxZoom: 6,
+    steeringWindGrid: null,
+    steeringWindFetchedAt: 0,
     fadeActive: false,
     fadeStartMs: 0,
     fadeDurationMs: 180,

@@ -54,16 +54,21 @@ qint64 TileCache::ttlSecondsForUrl(const QString &url)
         return 30LL * 24 * 3600;
     }
 
-    // 2. Timestamped MSC GeoMet GDPS 15km global forecast tiles: 6 hours (GDPS updates every 12h)
-    if (low.contains(QStringLiteral("geo.weather.gc.ca"))
-        && low.contains(QStringLiteral("gdps_15km_"))) {
-        return 6LL * 3600;
+    // 2. Timestamped MSC GeoMet forecast tiles: GDPS 15km (6h), HRDPS 2.5km (3h)
+    if (low.contains(QStringLiteral("geo.weather.gc.ca"))) {
+        if (low.contains(QStringLiteral("gdps_15km_"))) {
+            return 6LL * 3600;
+        }
+        if (low.contains(QStringLiteral("hrdps"))) {
+            return 3LL * 3600;
+        }
     }
 
     // 3. Timestamped historical radar / satellite / lightning / dust / storms / fires: 3 hours
     //    Once published for a fixed TIME=, these slices never mutate until they roll off the timeline.
     if (low.contains(QStringLiteral("view.eumetsat.int"))
         || low.contains(QStringLiteral("maps.dwd.de"))
+        || low.contains(QStringLiteral("openwms.fmi.fi"))
         || low.contains(QStringLiteral("tilecache.rainviewer.com"))
         || (low.contains(QStringLiteral("geo.weather.gc.ca")) && low.contains(QStringLiteral("radar_1km_")))) {
         return 3LL * 3600;

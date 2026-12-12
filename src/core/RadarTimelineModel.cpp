@@ -184,6 +184,34 @@ QString RadarTimelineModel::currentTileUrlTemplate() const
         : QString();
 }
 
+QString RadarTimelineModel::currentNwpTileUrlTemplate() const
+{
+    return (m_currentIndex >= 0 && m_currentIndex < m_frames.size())
+        ? m_frames.at(m_currentIndex).nwpTileUrlTemplate
+        : QString();
+}
+
+QString RadarTimelineModel::currentNwpNextTileUrlTemplate() const
+{
+    return (m_currentIndex >= 0 && m_currentIndex < m_frames.size())
+        ? m_frames.at(m_currentIndex).nwpNextTileUrlTemplate
+        : QString();
+}
+
+double RadarTimelineModel::currentNwpHourFraction() const
+{
+    return (m_currentIndex >= 0 && m_currentIndex < m_frames.size())
+        ? m_frames.at(m_currentIndex).nwpHourFraction
+        : 0.0;
+}
+
+int RadarTimelineModel::currentNwpMaxNativeZoom() const
+{
+    return (m_currentIndex >= 0 && m_currentIndex < m_frames.size())
+        ? m_frames.at(m_currentIndex).nwpMaxNativeZoom
+        : 6;
+}
+
 int RadarTimelineModel::currentMaxNativeZoom() const
 {
     return (m_currentIndex >= 0 && m_currentIndex < m_frames.size())
@@ -251,9 +279,18 @@ QString RadarTimelineModel::attribution() const
                 return QStringLiteral("Future Radar: DWD RV 1km Nowcast (+15m..+2h)");
             }
         }
+        if (kind == QStringLiteral("blend")) {
+            if (m_activeSource == QStringLiteral("geomet_ca")) {
+                return QStringLiteral("Blended Future Radar: GeoMet + HRDPS 2.5km (+10m..+2h)");
+            }
+            return QStringLiteral("Blended Future Radar: Optical-Flow + GeoMet NWP (+10m..+2h)");
+        }
         if (kind == QStringLiteral("advect")) {
             return QStringLiteral("Projected Radar: Optical-Flow Nowcast (+10m..+60m)");
         }
+    }
+    if (m_activeSource == QStringLiteral("fmi_fi")) {
+        return QStringLiteral("Radar: FMI Finland 1km (5m)");
     }
     if (m_activeSource == QStringLiteral("eumetsat_rain")) {
         return QStringLiteral("Rain: EUMETSAT MTG (Europe/Africa, 10m)");
@@ -285,6 +322,10 @@ QVariantList RadarTimelineModel::framesAsVariant() const
             {QStringLiteral("timestamp"), f.timestampUtc.toSecsSinceEpoch()},
             {QStringLiteral("label"), f.label},
             {QStringLiteral("tileUrlTemplate"), f.tileUrlTemplate},
+            {QStringLiteral("nwpTileUrlTemplate"), f.nwpTileUrlTemplate},
+            {QStringLiteral("nwpNextTileUrlTemplate"), f.nwpNextTileUrlTemplate},
+            {QStringLiteral("nwpHourFraction"), f.nwpHourFraction},
+            {QStringLiteral("nwpMaxNativeZoom"), f.nwpMaxNativeZoom},
             {QStringLiteral("maxNativeZoom"), f.maxNativeZoom},
             {QStringLiteral("source"), f.source},
             {QStringLiteral("isForecast"), f.isForecast},
@@ -306,6 +347,11 @@ void RadarTimelineModel::refresh()
     }
 
     const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
+    if (m_activeSource == QStringLiteral("fmi_fi")) {
+        setError({});
+        setFrames(MapLayerCatalog::buildFmiFinlandFrames(nowUtc, m_futureRadarEnabled));
+        return;
+    }
     if (m_activeSource == QStringLiteral("eumetsat_rain")) {
         setError({});
         setFrames(MapLayerCatalog::buildEumetsatRainFrames(nowUtc, m_futureRadarEnabled));

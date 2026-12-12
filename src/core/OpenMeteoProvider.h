@@ -37,6 +37,15 @@ public:
                              int cols,
                              std::function<void(const QVariantMap &, const QString &)> callback);
 
+    void fetchSteeringWindGrid(double north,
+                               double south,
+                               double east,
+                               double west,
+                               int rows,
+                               int cols,
+                               const QString &optionalApiKey,
+                               std::function<void(const QVariantMap &, const QString &)> callback);
+
     static bool parseForecastJson(const QByteArray &data,
                                   WeatherBundle &out,
                                   QString &errorOut);
@@ -60,6 +69,16 @@ public:
                                         int cols,
                                         QVariantMap &out,
                                         QString &errorOut);
+
+    static bool parseSteeringWindGridJson(const QByteArray &data,
+                                          double north,
+                                          double south,
+                                          double east,
+                                          double west,
+                                          int rows,
+                                          int cols,
+                                          QVariantMap &out,
+                                          QString &errorOut);
 
 private:
     QNetworkAccessManager *m_nam = nullptr;

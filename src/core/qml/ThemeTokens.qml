@@ -17,6 +17,7 @@ QtObject {
     readonly property color precipSleet: "#c084fc"
     readonly property color precipStorm: "#f59e0b"
     readonly property color forecastModel: "#f59e0b"
+    readonly property color forecastBlend: "#14b8a6"
     readonly property color forecastAdvect: "#a855f7"
     readonly property color pinInspect: "#f97316"
     readonly property color pinSecondary: "#14b8a6"

@@ -538,6 +538,29 @@ private Q_SLOTS:
         QVERIFY(series.at(3).toMap().value(QStringLiteral("isSunrise")).toBool());
         QCOMPARE(series.at(3).toMap().value(QStringLiteral("sunriseLabel")).toString(), QStringLiteral("09:13"));
     }
+
+    void testOpenMeteoSteeringWindGridParsing()
+    {
+        // 1x2 grid: 700 hPa wind from West (270 deg) at 36 km/h (= 10 m/s) and 72 km/h (= 20 m/s) -> avg +15 m/s East
+        const QByteArray sample = R"JSON([
+            {"hourly":{"time":["2026-12-12T15:00","2026-12-12T16:00"],"wind_speed_700hPa":[36.0,72.0],"wind_direction_700hPa":[270,270]}},
+            {"hourly":{"time":["2026-12-12T15:00","2026-12-12T16:00"],"wind_speed_700hPa":[36.0,36.0],"wind_direction_700hPa":[180,180]}}
+        ])JSON";
+
+        QVariantMap grid;
+        QString err;
+        QVERIFY2(OpenMeteoProvider::parseSteeringWindGridJson(sample, 62.0, 58.0, 28.0, 22.0, 1, 2, grid, err),
+                 qPrintable(err));
+        const QVariantList frames = grid.value(QStringLiteral("frames")).toList();
+        QCOMPARE(frames.size(), 1);
+        const QVariantList u = frames.first().toMap().value(QStringLiteral("u")).toList();
+        const QVariantList v = frames.first().toMap().value(QStringLiteral("v")).toList();
+        QCOMPARE(u.size(), 2);
+        QVERIFY(std::abs(u.at(0).toDouble() - 15.0) < 1e-4);
+        QVERIFY(std::abs(v.at(0).toDouble()) < 1e-4);
+        QVERIFY(std::abs(u.at(1).toDouble()) < 1e-4);
+        QVERIFY(std::abs(v.at(1).toDouble() - 10.0) < 1e-4);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestProviders)

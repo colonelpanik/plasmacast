@@ -39,12 +39,26 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Timer {
+        id: autoplayTimer
+        interval: 2800
+        repeat: false
+        onTriggered: {
+            if (root.currentPageId === "maps" && weatherController.radarModel) {
+                weatherController.radarModel.playing = true
+            }
+        }
+    }
+
     Connections {
         target: appNavBridge
-        function onNavigateRequested(page, layer) {
+        function onNavigateRequested(page, layer, autoplay) {
             root.navigateTo(page)
             if (layer && layer !== "") {
                 mapsPage.selectLayerById(layer, false)
+            }
+            if (autoplay) {
+                autoplayTimer.restart()
             }
         }
     }
@@ -53,6 +67,9 @@ Kirigami.ApplicationWindow {
         navigateTo(appNavBridge ? appNavBridge.initialPage : "dashboard")
         if (appNavBridge && appNavBridge.initialLayer !== "") {
             mapsPage.selectLayerById(appNavBridge.initialLayer, false)
+        }
+        if (appNavBridge && appNavBridge.initialAutoplay) {
+            autoplayTimer.restart()
         }
     }
 

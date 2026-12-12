@@ -172,7 +172,7 @@ Rectangle {
                 onClicked: root.futureToggled(checked)
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 QQC2.ToolTip.visible: hovered && !pressed
-                QQC2.ToolTip.text: "Toggle Future Radar predictions (HRRR / DWD RV official + Optical-Flow fallback)"
+                QQC2.ToolTip.text: "Toggle Future Radar (+10m..+2h: HRRR / DWD RV models or STEPS Radar+NWP blend with 700 hPa steering)"
             }
 
             QQC2.ToolButton {

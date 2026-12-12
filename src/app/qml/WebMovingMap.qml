@@ -80,6 +80,34 @@ Item {
         return 0
     }
 
+    function currentNwpTpl() {
+        if (root.layerKind === "radar" && root.controller && root.controller.radarModel) {
+            return root.controller.radarModel.currentNwpTileUrlTemplate
+        }
+        return ""
+    }
+
+    function currentNwpNextTpl() {
+        if (root.layerKind === "radar" && root.controller && root.controller.radarModel) {
+            return root.controller.radarModel.currentNwpNextTileUrlTemplate
+        }
+        return ""
+    }
+
+    function currentNwpHourFrac() {
+        if (root.layerKind === "radar" && root.controller && root.controller.radarModel) {
+            return root.controller.radarModel.currentNwpHourFraction
+        }
+        return 0.0
+    }
+
+    function currentNwpMaxZoom() {
+        if (root.layerKind === "radar" && root.controller && root.controller.radarModel) {
+            return root.controller.radarModel.currentNwpMaxNativeZoom
+        }
+        return 6
+    }
+
     QtObject {
         id: mapBridge
         WebChannel.id: "mapBridge"
@@ -97,6 +125,10 @@ Item {
         property string radarAttribution: root.currentTileAttribution()
         property string radarForecastKind: root.currentForecastKind()
         property int radarForecastOffsetMinutes: root.currentForecastOffsetMinutes()
+        property string radarNwpTileUrlTemplate: root.currentNwpTpl()
+        property string radarNwpNextTileUrlTemplate: root.currentNwpNextTpl()
+        property double radarNwpHourFraction: root.currentNwpHourFrac()
+        property int radarNwpMaxNativeZoom: root.currentNwpMaxZoom()
         property double overlayOpacity: root.overlayOpacity
         property double initialZoom: root.controller && root.controller.settings ? root.controller.settings.lastMapZoom : 6.0
         property int forecastFrameIndex: root.forecastFrameIndex
@@ -111,10 +143,11 @@ Item {
         signal cityChanged(double lat, double lon, string name)
         signal savedCitiesUpdated(var pins)
         signal visualConfigChanged(var config)
-        signal radarFrameChanged(string tpl, var extraTpls, int maxZoom, double opacity, string attr, string forecastKind, int forecastOffsetMinutes)
+        signal radarFrameChanged(string tpl, var extraTpls, int maxZoom, double opacity, string attr, string forecastKind, int forecastOffsetMinutes, string nwpTpl, string nwpNextTpl, double nwpHourFrac, int nwpMaxZoom)
         signal forecastFrameChanged(int idx)
         signal gridPayloadReceived(var grid)
         signal aqGridPayloadReceived(var grid)
+        signal steeringWindGridReceived(var grid)
         signal zoomStepRequested(double delta)
         signal recenterRequested()
         signal gridRefreshRequested()
@@ -129,6 +162,12 @@ Item {
         function requestAirQualityGrid(north, south, east, west) {
             if (root.controller) {
                 root.controller.fetchAirQualityGridForViewport(north, south, east, west)
+            }
+        }
+
+        function requestSteeringWindGrid(north, south, east, west) {
+            if (root.controller) {
+                root.controller.fetchSteeringWindGridForViewport(north, south, east, west)
             }
         }
 
@@ -180,6 +219,10 @@ Item {
             radarAttribution: root.currentTileAttribution(),
             radarForecastKind: root.currentForecastKind(),
             radarForecastOffsetMinutes: root.currentForecastOffsetMinutes(),
+            radarNwpTileUrlTemplate: root.currentNwpTpl(),
+            radarNwpNextTileUrlTemplate: root.currentNwpNextTpl(),
+            radarNwpHourFraction: root.currentNwpHourFrac(),
+            radarNwpMaxNativeZoom: root.currentNwpMaxZoom(),
             overlayOpacity: root.overlayOpacity,
             forecastFrameIndex: root.forecastFrameIndex,
             mapVisible: root.visible,
@@ -195,7 +238,11 @@ Item {
                                     root.currentTileOpacity(),
                                     root.currentTileAttribution(),
                                     root.currentForecastKind(),
-                                    root.currentForecastOffsetMinutes())
+                                    root.currentForecastOffsetMinutes(),
+                                    root.currentNwpTpl(),
+                                    root.currentNwpNextTpl(),
+                                    root.currentNwpHourFrac(),
+                                    root.currentNwpMaxZoom())
     }
 
     onVisibleChanged: pushVisualConfig()
@@ -223,6 +270,9 @@ Item {
         }
         function onAirQualityGridReady(gridData) {
             mapBridge.aqGridPayloadReceived(gridData)
+        }
+        function onSteeringWindGridReady(gridData) {
+            mapBridge.steeringWindGridReceived(gridData)
         }
         function onSavedCityPinsChanged() {
             if (root.controller) {

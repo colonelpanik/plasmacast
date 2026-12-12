@@ -843,6 +843,18 @@ void WeatherController::fetchAirQualityGridForViewport(double north, double sout
         });
 }
 
+void WeatherController::fetchSteeringWindGridForViewport(double north, double south, double east, double west)
+{
+    // Silent lazy fetch for 700 hPa radar steering prior (gracefully degrades if offline/busy)
+    m_openMeteo->fetchSteeringWindGrid(
+        north, south, east, west, 5, 5, m_secrets->openMeteoApiKey(),
+        [this](const QVariantMap &grid, const QString &err) {
+            if (err.isEmpty() && !grid.isEmpty()) {
+                Q_EMIT steeringWindGridReady(grid);
+            }
+        });
+}
+
 void WeatherController::testOpenWeatherMapKey(const QString &apiKey)
 {
     m_owmKeyTestOk = false;

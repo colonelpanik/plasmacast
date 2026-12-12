@@ -29,7 +29,20 @@ MapTimelineBar {
     }
 
     readonly property bool isFc: Boolean(radar && radar.currentIsForecast)
-    readonly property bool isAdvect: Boolean(radar && radar.currentForecastKind === "advect")
+    readonly property string seriesForecastKind: {
+        if (!radar) return ""
+        if (radar.currentForecastKind && radar.currentForecastKind !== "") return radar.currentForecastKind
+        const arr = radar.framesAsVariant
+        if (arr && arr.length > 0 && arr[arr.length - 1].forecastKind) {
+            return String(arr[arr.length - 1].forecastKind)
+        }
+        return ""
+    }
+    readonly property bool isBlend: seriesForecastKind === "blend"
+    readonly property bool isAdvect: seriesForecastKind === "advect"
+    readonly property color forecastAccent: isBlend
+        ? ThemeTokens.forecastBlend
+        : (isAdvect ? ThemeTokens.forecastAdvect : ThemeTokens.forecastModel)
 
     frameCount: radar ? radar.count : 0
     currentIndex: radar ? radar.currentIndex : 0
@@ -39,20 +52,19 @@ MapTimelineBar {
     nowFraction: (radar && radar.count > 1)
         ? Math.max(0.0, Math.min(1.0, radar.nowIndex / (radar.count - 1)))
         : 1.0
-    futureGuideColor: isAdvect
-        ? Qt.alpha(ThemeTokens.forecastAdvect, 0.62)
-        : Qt.alpha(ThemeTokens.forecastModel, 0.65)
+    futureGuideColor: Qt.alpha(forecastAccent, 0.65)
     timestampFill: isFc
-        ? Qt.alpha(isAdvect ? ThemeTokens.forecastAdvect : ThemeTokens.forecastModel, 0.24)
+        ? Qt.alpha(forecastAccent, 0.24)
         : Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
     timestampBorder: isFc
-        ? Qt.alpha(isAdvect ? ThemeTokens.forecastAdvect : ThemeTokens.forecastModel, 0.55)
+        ? Qt.alpha(forecastAccent, 0.55)
         : "transparent"
     timestampText: {
         if (!radar) return "--:--"
         const base = radar.currentTimestampLabel
         if (radar.currentIsForecast) {
             if (root.compact) return base
+            if (radar.currentForecastKind === "blend") return base + " • Blended"
             return base + (radar.currentForecastKind === "advect" ? " • Projected" : " • Forecast")
         }
         if (radar.hasForecastFrames && radar.currentIndex === radar.nowIndex) {

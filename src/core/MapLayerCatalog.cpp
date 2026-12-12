@@ -98,6 +98,50 @@ void MapLayerCatalog::appendOpticalFlowForecastFrames(QVector<RadarFrame> &frame
     }
 }
 
+void MapLayerCatalog::appendBlendedForecastFrames(QVector<RadarFrame> &frames,
+                                                  const QString &nwpWmsLayer,
+                                                  int nwpMaxNativeZoom)
+{
+    if (frames.size() < 2) {
+        return;
+    }
+    const RadarFrame latest = frames.last();
+    static const QVector<int> leadMinutes = {10, 20, 30, 45, 60, 75, 90, 105, 120};
+    auto makeGeoMetUrl = [&nwpWmsLayer](const QDateTime &hourUtc) {
+        const QString iso = hourUtc.toString(QStringLiteral("yyyy-MM-dd'T'HH:00:00'Z'"));
+        return QStringLiteral(
+                   "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0"
+                   "&REQUEST=GetMap&LAYERS=%1&STYLES=&CRS=EPSG:3857"
+                   "&BBOX={bbox3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png"
+                   "&TRANSPARENT=TRUE&TIME=%2")
+            .arg(nwpWmsLayer, iso);
+    };
+
+    for (int mins : leadMinutes) {
+        const QDateTime ts = latest.timestampUtc.addSecs(mins * 60);
+        const qint64 secs = ts.toSecsSinceEpoch();
+        const qint64 h0Secs = (secs / 3600) * 3600;
+        const QDateTime h0Utc = QDateTime::fromSecsSinceEpoch(h0Secs, QTimeZone::utc());
+        const QDateTime h1Utc = h0Utc.addSecs(3600);
+        const double hourFrac = static_cast<double>(secs - h0Secs) / 3600.0;
+
+        RadarFrame f;
+        f.timestampUtc = ts;
+        f.label = QStringLiteral("+%1m (%2)").arg(mins).arg(ts.toLocalTime().toString(QStringLiteral("HH:mm")));
+        f.tileUrlTemplate = latest.tileUrlTemplate;
+        f.nwpTileUrlTemplate = makeGeoMetUrl(h0Utc);
+        f.nwpNextTileUrlTemplate = makeGeoMetUrl(h1Utc);
+        f.nwpHourFraction = hourFrac;
+        f.nwpMaxNativeZoom = nwpMaxNativeZoom;
+        f.maxNativeZoom = latest.maxNativeZoom;
+        f.source = latest.source;
+        f.isForecast = true;
+        f.forecastKind = QStringLiteral("blend");
+        f.forecastOffsetMinutes = mins;
+        frames.append(f);
+    }
+}
+
 QVector<RadarFrame> MapLayerCatalog::parseRainViewerManifest(const QByteArray &data,
                                                              QString *errorOut,
                                                              bool includeFuture)
@@ -142,7 +186,7 @@ QVector<RadarFrame> MapLayerCatalog::parseRainViewerManifest(const QByteArray &d
     if (result.isEmpty() && errorOut) {
         *errorOut = QStringLiteral("No radar frames returned by RainViewer.");
     } else if (includeFuture && result.size() >= 2) {
-        appendOpticalFlowForecastFrames(result, 10, 6);
+        appendBlendedForecastFrames(result, QStringLiteral("GDPS_15km_PrecipRate"), 6);
     }
     return result;
 }
@@ -194,6 +238,26 @@ QVector<RadarFrame> MapLayerCatalog::buildIemNexradFrames(const QDateTime &nowUt
     return frames;
 }
 
+QVector<RadarFrame> MapLayerCatalog::buildFmiFinlandFrames(const QDateTime &nowUtc, bool includeFuture)
+{
+    auto frames = buildTimeSeriesFrames(
+        {QStringLiteral("https://openwms.fmi.fi/geoserver/Radar/wms?service=WMS&version=1.1.1"
+                        "&request=GetMap&layers=Radar:suomi_dbz_eureffin&styles=&srs=EPSG:3857"
+                        "&bbox={bbox3857}&width=256&height=256&format=image/png"
+                        "&transparent=true&time=%1"),
+         QStringLiteral("yyyy-MM-dd'T'HH:mm:00.000'Z'"),
+         10 * 60,
+         300,
+         10,
+         9,
+         QStringLiteral("fmi_fi")},
+        nowUtc);
+    if (includeFuture) {
+        appendBlendedForecastFrames(frames, QStringLiteral("GDPS_15km_PrecipRate"), 6);
+    }
+    return frames;
+}
+
 QVector<RadarFrame> MapLayerCatalog::buildEumetsatRainFrames(const QDateTime &nowUtc, bool includeFuture)
 {
     auto frames = buildTimeSeriesFrames(
@@ -206,7 +270,7 @@ QVector<RadarFrame> MapLayerCatalog::buildEumetsatRainFrames(const QDateTime &no
          QStringLiteral("eumetsat_rain")},
         nowUtc);
     if (includeFuture) {
-        appendOpticalFlowForecastFrames(frames, 10, 6);
+        appendBlendedForecastFrames(frames, QStringLiteral("GDPS_15km_PrecipRate"), 6);
     }
     return frames;
 }
@@ -405,7 +469,7 @@ QVector<RadarFrame> MapLayerCatalog::buildGeoMetCanadaFrames(const QDateTime &no
          QStringLiteral("geomet_ca")},
         nowUtc);
     if (includeFuture) {
-        appendOpticalFlowForecastFrames(frames, 10, 6);
+        appendBlendedForecastFrames(frames, QStringLiteral("HRDPS.CONTINENTAL_RT"), 8);
     }
     return frames;
 }
@@ -477,6 +541,12 @@ QString MapLayerCatalog::detectBestFreeSource(const LocationInfo &location)
     if (GeoRegion::isCanada(location)) {
         return QStringLiteral("geomet_ca");
     }
+    if (GeoRegion::isFinland(location)) {
+        return QStringLiteral("fmi_fi");
+    }
+    if (GeoRegion::isDwdCore(location)) {
+        return QStringLiteral("dwd_eu");
+    }
     if (GeoRegion::isEumetsatDisk(location)) {
         return QStringLiteral("eumetsat_rain");
     }
@@ -499,11 +569,17 @@ QString MapLayerCatalog::fallbackRadarSource(const LocationInfo &location,
         }
         return QStringLiteral("nexrad");
     }
-    if (GeoRegion::isEuropeDwd(location)) {
-        if (currentSource != QStringLiteral("eumetsat_rain")) {
-            return QStringLiteral("eumetsat_rain");
+    if (GeoRegion::isFinland(location)) {
+        if (currentSource != QStringLiteral("fmi_fi")) {
+            return QStringLiteral("fmi_fi");
         }
-        return QStringLiteral("dwd_eu");
+        return QStringLiteral("eumetsat_rain");
+    }
+    if (GeoRegion::isEuropeDwd(location)) {
+        if (currentSource != QStringLiteral("dwd_eu")) {
+            return QStringLiteral("dwd_eu");
+        }
+        return QStringLiteral("eumetsat_rain");
     }
     if (GeoRegion::isEumetsatDisk(location)) {
         if (currentSource != QStringLiteral("eumetsat_rain")) {
@@ -519,6 +595,9 @@ QString MapLayerCatalog::fallbackRadarSource(const LocationInfo &location,
 
 QString MapLayerCatalog::sourceDisplayName(const QString &sourceId)
 {
+    if (sourceId == QStringLiteral("fmi_fi")) {
+        return QStringLiteral("FMI Finland 1km Radar");
+    }
     if (sourceId == QStringLiteral("eumetsat_rain")) {
         return QStringLiteral("EUMETSAT Europe/Africa Rain");
     }
@@ -550,6 +629,7 @@ QVariantList MapLayerCatalog::radarSourceOptions(const QString &autoLabel)
     };
     return {
         opt(QStringLiteral("auto"), autoLabel.isEmpty() ? QStringLiteral("Auto (Best for City)") : autoLabel),
+        opt(QStringLiteral("fmi_fi"), QStringLiteral("FMI Finland 1km Radar (Free)")),
         opt(QStringLiteral("eumetsat_rain"), QStringLiteral("EUMETSAT Europe/Africa Rain (Free)")),
         opt(QStringLiteral("dwd_eu"), QStringLiteral("DWD Europe Radar (Free)")),
         opt(QStringLiteral("nexrad"), QStringLiteral("IEM NEXRAD (US HD, Free)")),
@@ -951,6 +1031,15 @@ QVariantMap MapLayerCatalog::legendSpecForLayer(const QString &layerId,
     }
 
     // Radar source-specific legends
+    if (radarSource == QStringLiteral("fmi_fi")) {
+        return grad(QStringLiteral("FMI Finland Radar"),
+                    QStringLiteral("dBZ"),
+                    QStringLiteral("Light"),
+                    QStringLiteral("Heavy"),
+                    makeStops({{0.00, "#7dd3fc"}, {0.20, "#38bdf8"}, {0.38, "#22c55e"}, {0.55, "#eab308"},
+                               {0.72, "#f97316"}, {0.88, "#ef4444"}, {1.00, "#a855f7"}}),
+                    makeStrings({"5", "15", "25", "35", "45", "55+"}));
+    }
     if (radarSource == QStringLiteral("eumetsat_rain")) {
         return grad(QStringLiteral("EUMETSAT Rain Rate"),
                     imperial ? QStringLiteral("in/h") : QStringLiteral("mm/h"),

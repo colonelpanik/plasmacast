@@ -13,10 +13,33 @@
   ]);
 
   let gridFetchTimer = null;
+  let steeringFetchTimer = null;
   let zoomSaveTimer = null;
   let pendingCrossfade = false;
   let lastFrameMs = 0;
   let lastHudPulseMs = 0;
+
+  function hasBlendedFutureFrames() {
+    if (state.layerKind !== "radar") return false;
+    if (state.radarForecastKind === "blend" || state.radarForecastKind === "advect") return true;
+    if (!Array.isArray(state.animFrames)) return false;
+    for (let i = 0; i < state.animFrames.length; i++) {
+      const k = state.animFrames[i] && state.animFrames[i].forecastKind;
+      if (k === "blend" || k === "advect") return true;
+    }
+    return false;
+  }
+
+  function scheduleSteeringWindFetch(immediate) {
+    if (!M.bridge || !M.bridge.requestSteeringWindGrid || !hasBlendedFutureFrames()) return;
+    clearTimeout(steeringFetchTimer);
+    steeringFetchTimer = setTimeout(() => {
+      const b = M.getGridRequestBounds(false);
+      const fresh = state.steeringWindGrid && (Date.now() - state.steeringWindFetchedAt) < M.STEERING_TTL_MS;
+      if (!immediate && fresh && M.gridCoversViewport(state.steeringWindGrid, b)) return;
+      M.bridge.requestSteeringWindGrid(b.north, b.south, b.east, b.west);
+    }, immediate ? 0 : 450);
+  }
 
   function baseOverlayBlurPx() {
     if (state.layerKind !== "overlay") return 0;
@@ -127,9 +150,10 @@
     const extraAlpha = Math.min(1.0, state.radarOpacity + 0.25);
     const blur = baseOverlayBlurPx();
 
-    if (state.layerKind === "radar" && state.radarForecastKind === "advect" && state.radarForecastOffsetMinutes > 0) {
-      M.drawAdvectedRadarFrame(targetCtx, state.radarForecastOffsetMinutes, state.radarOpacity, onReady);
-      return true;
+    if (state.layerKind === "radar"
+        && (state.radarForecastKind === "advect" || state.radarForecastKind === "blend")
+        && state.radarForecastOffsetMinutes > 0) {
+      return M.drawBlendedFutureRadarFrame(targetCtx, state.radarForecastOffsetMinutes, state.radarOpacity, onReady);
     }
 
     if (M.isSingleImageWmsTemplate(state.radarTpl)) {
@@ -236,6 +260,7 @@
       if (state.zoom === state.targetZoom) {
         state.zoomAnchor = null;
         scheduleGridFetch(false);
+        scheduleSteeringWindFetch(false);
         M.scheduleWmsViewRefresh(false);
         M.scheduleProgressUpdate();
         clearTimeout(zoomSaveTimer);
@@ -262,6 +287,7 @@
         state.panVx = 0;
         state.panVy = 0;
         scheduleGridFetch(false);
+        scheduleSteeringWindFetch(false);
         M.scheduleWmsViewRefresh(false);
         M.scheduleProgressUpdate();
       }
@@ -396,6 +422,7 @@
       state.panVx = 0;
       state.panVy = 0;
       scheduleGridFetch(false);
+      scheduleSteeringWindFetch(false);
       M.scheduleWmsViewRefresh(false);
       M.scheduleProgressUpdate();
     }
@@ -463,6 +490,10 @@
     state.radarAttr = cfg.radarAttribution || "";
     state.radarForecastKind = cfg.radarForecastKind || "";
     state.radarForecastOffsetMinutes = cfg.radarForecastOffsetMinutes || 0;
+    state.radarNwpTpl = cfg.radarNwpTileUrlTemplate || "";
+    state.radarNwpNextTpl = cfg.radarNwpNextTileUrlTemplate || "";
+    state.radarNwpHourFrac = typeof cfg.radarNwpHourFraction === "number" ? cfg.radarNwpHourFraction : 0.0;
+    state.radarNwpMaxZoom = cfg.radarNwpMaxNativeZoom || 6;
     state.overlayOpacity = cfg.overlayOpacity || 0.76;
     state.forecastFrameIndex = cfg.forecastFrameIndex || 0;
     if (Array.isArray(cfg.animationFrames)) state.animFrames = cfg.animationFrames;
@@ -507,12 +538,15 @@
         state.inspectPin = null;
         state.hoverReadout = null;
         state.gridData = state.aqGridData = null;
+        state.steeringWindGrid = null;
+        state.steeringWindFetchedAt = 0;
         state.lastReadyRadarTpl = "";
         state.lastReadyExtraTpls = [];
         state.wmsView = state.lastReadyWms = null;
         pendingCrossfade = false;
         M.markAllDirty();
         scheduleGridFetch(true);
+        scheduleSteeringWindFetch(true);
         M.scheduleWmsViewRefresh(true);
       });
 
@@ -534,9 +568,12 @@
             || (state.layerKind === "aqGrid" && (prevKind !== "aqGrid" || !state.aqGridData))) {
           scheduleGridFetch(true);
         }
+        if (hasBlendedFutureFrames()) {
+          scheduleSteeringWindFetch(false);
+        }
       });
 
-      bridge.radarFrameChanged.connect((tpl, extraTpls, maxZ, opacity, attr, forecastKind, forecastOffsetMinutes) => {
+      bridge.radarFrameChanged.connect((tpl, extraTpls, maxZ, opacity, attr, forecastKind, forecastOffsetMinutes, nwpTpl, nwpNextTpl, nwpHourFrac, nwpMaxZoom) => {
         const sourceChanged = (state.radarAttr !== attr && !forecastKind && !state.radarForecastKind);
         const frameChanged = (tpl !== state.radarTpl || forecastOffsetMinutes !== state.radarForecastOffsetMinutes);
         if (sourceChanged) {
@@ -557,7 +594,14 @@
         state.radarAttr = attr;
         state.radarForecastKind = forecastKind || "";
         state.radarForecastOffsetMinutes = forecastOffsetMinutes || 0;
+        state.radarNwpTpl = nwpTpl || "";
+        state.radarNwpNextTpl = nwpNextTpl || "";
+        state.radarNwpHourFrac = typeof nwpHourFrac === "number" ? nwpHourFrac : 0.0;
+        state.radarNwpMaxZoom = nwpMaxZoom || 6;
         state.dirtyRadar = true;
+        if (forecastKind === "blend" || forecastKind === "advect") {
+          scheduleSteeringWindFetch(false);
+        }
       });
 
       bridge.forecastFrameChanged.connect((idx) => {
@@ -586,6 +630,17 @@
         }
         state.dirtyHeat = true;
       });
+
+      if (bridge.steeringWindGridReceived) {
+        bridge.steeringWindGridReceived.connect((grid) => {
+          state.steeringWindGrid = grid;
+          state.steeringWindFetchedAt = Date.now();
+          if (state.layerKind === "radar"
+              && (state.radarForecastKind === "blend" || state.radarForecastKind === "advect")) {
+            state.dirtyRadar = true;
+          }
+        });
+      }
 
       bridge.zoomStepRequested.connect((delta) => zoomAround(delta, state.width * 0.5, state.height * 0.5));
       bridge.recenterRequested.connect(() => {

@@ -269,6 +269,57 @@ void OpenMeteoProvider::fetchViewportGrid(
             });
 }
 
+void OpenMeteoProvider::fetchSteeringWindGrid(
+    double north,
+    double south,
+    double east,
+    double west,
+    int rows,
+    int cols,
+    const QString &optionalApiKey,
+    std::function<void(const QVariantMap &, const QString &)> callback)
+{
+    rows = std::clamp(rows, 2, 7);
+    cols = std::clamp(cols, 2, 7);
+    const GridBounds b = buildGridCoordinates(north, south, east, west, rows, cols);
+
+    const QString base = optionalApiKey.trimmed().isEmpty()
+        ? QStringLiteral("https://api.open-meteo.com/v1/forecast")
+        : QStringLiteral("https://customer-api.open-meteo.com/v1/forecast");
+
+    QUrl url(base);
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("latitude"), b.latParam);
+    q.addQueryItem(QStringLiteral("longitude"), b.lonParam);
+    q.addQueryItem(QStringLiteral("hourly"), QStringLiteral("wind_speed_700hPa,wind_direction_700hPa"));
+    q.addQueryItem(QStringLiteral("forecast_hours"), QStringLiteral("3"));
+    q.addQueryItem(QStringLiteral("timezone"), QStringLiteral("GMT"));
+    if (!optionalApiKey.trimmed().isEmpty()) {
+        q.addQueryItem(QStringLiteral("apikey"), optionalApiKey.trimmed());
+    }
+    url.setQuery(q);
+
+    QNetworkReply *reply = m_nam->get(HttpUtils::makeRequest(url, true));
+    connect(reply,
+            &QNetworkReply::finished,
+            this,
+            [reply, b, rows, cols, callback = std::move(callback)]() {
+                reply->deleteLater();
+                if (reply->error() != QNetworkReply::NoError) {
+                    callback({}, reply->errorString());
+                    return;
+                }
+                QVariantMap grid;
+                QString err;
+                if (!parseSteeringWindGridJson(
+                        reply->readAll(), b.latTop, b.latBot, b.actualEast, b.actualWest, rows, cols, grid, err)) {
+                    callback({}, err);
+                    return;
+                }
+                callback(grid, {});
+            });
+}
+
 void OpenMeteoProvider::fetchAirQualityGrid(
     double north,
     double south,
@@ -570,6 +621,61 @@ bool OpenMeteoProvider::parseAirQualityGridJson(const QByteArray &data,
         });
     }
 
+    out = assembleGridResult(north, south, east, west, rows, cols, timestamps, frames);
+    return true;
+}
+
+bool OpenMeteoProvider::parseSteeringWindGridJson(const QByteArray &data,
+                                                  double north,
+                                                  double south,
+                                                  double east,
+                                                  double west,
+                                                  int rows,
+                                                  int cols,
+                                                  QVariantMap &out,
+                                                  QString &errorOut)
+{
+    QJsonArray pointArray;
+    QJsonArray timeArr;
+    QVariantList timestamps;
+    if (!extractGridPayload(data, rows, cols, QStringLiteral("700 hPa steering grid"), pointArray, timeArr, timestamps, errorOut)) {
+        return false;
+    }
+
+    const int expectedPoints = rows * cols;
+    const int hours = std::min<int>(static_cast<int>(timestamps.size()), 3);
+    QVariantList uVec;
+    QVariantList vVec;
+    uVec.reserve(expectedPoints);
+    vVec.reserve(expectedPoints);
+
+    for (int p = 0; p < expectedPoints; ++p) {
+        const QJsonObject h = pointArray.at(p).toObject().value(QStringLiteral("hourly")).toObject();
+        const QJsonArray spdArr = h.value(QStringLiteral("wind_speed_700hPa")).toArray();
+        const QJsonArray dirArr = h.value(QStringLiteral("wind_direction_700hPa")).toArray();
+        double uSum = 0.0;
+        double vSum = 0.0;
+        int validCnt = 0;
+        for (int f = 0; f < hours && f < spdArr.size() && f < dirArr.size(); ++f) {
+            if (spdArr.at(f).isNull() || dirArr.at(f).isNull()) {
+                continue;
+            }
+            const double speedMs = spdArr.at(f).toDouble() / 3.6;
+            const double rad = qDegreesToRadians(dirArr.at(f).toDouble());
+            uSum += -speedMs * std::sin(rad); // Eastward (+X)
+            vSum += -speedMs * std::cos(rad); // Northward (+Y)
+            ++validCnt;
+        }
+        uVec.append(validCnt > 0 ? (uSum / validCnt) : 0.0);
+        vVec.append(validCnt > 0 ? (vSum / validCnt) : 0.0);
+    }
+
+    QVariantList frames;
+    frames.append(QVariantMap{
+        {QStringLiteral("time"), timeArr.at(0).toString()},
+        {QStringLiteral("u"), uVec},
+        {QStringLiteral("v"), vVec},
+    });
     out = assembleGridResult(north, south, east, west, rows, cols, timestamps, frames);
     return true;
 }

@@ -104,31 +104,36 @@ class AppNavigationBridge : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString initialPage READ initialPage CONSTANT)
     Q_PROPERTY(QString initialLayer READ initialLayer CONSTANT)
+    Q_PROPERTY(bool initialAutoplay READ initialAutoplay CONSTANT)
 
 public:
     explicit AppNavigationBridge(const QString &initialPage,
                                  const QString &initialLayer,
+                                 bool initialAutoplay = false,
                                  QObject *parent = nullptr)
         : QObject(parent)
         , m_initialPage(initialPage)
         , m_initialLayer(initialLayer)
+        , m_initialAutoplay(initialAutoplay)
     {
     }
 
     QString initialPage() const { return m_initialPage; }
     QString initialLayer() const { return m_initialLayer; }
+    bool initialAutoplay() const { return m_initialAutoplay; }
 
-    void requestNavigate(const QString &page, const QString &layer = QString())
+    void requestNavigate(const QString &page, const QString &layer = QString(), bool autoplay = false)
     {
-        Q_EMIT navigateRequested(page, layer);
+        Q_EMIT navigateRequested(page, layer, autoplay);
     }
 
 Q_SIGNALS:
-    void navigateRequested(const QString &page, const QString &layer);
+    void navigateRequested(const QString &page, const QString &layer, bool autoplay);
 
 private:
     QString m_initialPage;
     QString m_initialLayer;
+    bool m_initialAutoplay = false;
 };
 
 int main(int argc, char *argv[])
@@ -179,14 +184,18 @@ int main(int argc, char *argv[])
                                 i18n("Initial map layer (radar, satellite, lightning, wind, pressure, temp, aqi, dust)"),
                                 QStringLiteral("layer"),
                                 QString());
+    QCommandLineOption autoplayOpt(QStringList{QStringLiteral("autoplay")},
+                                   i18n("Automatically start map timeline playback"));
     parser.addOption(pageOpt);
     parser.addOption(layerOpt);
+    parser.addOption(autoplayOpt);
     parser.process(app);
     aboutData.processCommandLine(&parser);
 
     const QString initialPage = parser.value(pageOpt).trimmed().toLower();
     const QString initialLayer = parser.value(layerOpt).trimmed().toLower();
-    AppNavigationBridge navBridge(initialPage, initialLayer);
+    const bool initialAutoplay = parser.isSet(autoplayOpt);
+    AppNavigationBridge navBridge(initialPage, initialLayer, initialAutoplay);
 
     KDBusService service(KDBusService::Unique);
 
@@ -219,13 +228,18 @@ int main(int argc, char *argv[])
                              QStringLiteral("layer"),
                              QStringLiteral("layer"),
                              QString());
+                         QCommandLineOption aOpt(
+                             QStringList{QStringLiteral("autoplay")},
+                             QStringLiteral("autoplay"));
                          subParser.addOption(pOpt);
                          subParser.addOption(lOpt);
+                         subParser.addOption(aOpt);
                          subParser.parse(arguments);
                          const QString target = subParser.value(pOpt).trimmed().toLower();
                          const QString targetLayer = subParser.value(lOpt).trimmed().toLower();
-                         if (!target.isEmpty() || !targetLayer.isEmpty()) {
-                             navBridge.requestNavigate(target, targetLayer);
+                         const bool autoplay = subParser.isSet(aOpt);
+                         if (!target.isEmpty() || !targetLayer.isEmpty() || autoplay) {
+                             navBridge.requestNavigate(target, targetLayer, autoplay);
                          }
                          const auto roots = engine.rootObjects();
                          if (!roots.isEmpty()) {

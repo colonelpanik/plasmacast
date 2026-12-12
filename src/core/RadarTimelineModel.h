@@ -28,6 +28,10 @@ class RadarTimelineModel : public QAbstractListModel {
     Q_PROPERTY(double opacity READ opacity WRITE setOpacity NOTIFY opacityChanged)
     Q_PROPERTY(int playbackIntervalMs READ playbackIntervalMs WRITE setPlaybackIntervalMs NOTIFY playbackIntervalChanged)
     Q_PROPERTY(QString currentTileUrlTemplate READ currentTileUrlTemplate NOTIFY currentFrameChanged)
+    Q_PROPERTY(QString currentNwpTileUrlTemplate READ currentNwpTileUrlTemplate NOTIFY currentFrameChanged)
+    Q_PROPERTY(QString currentNwpNextTileUrlTemplate READ currentNwpNextTileUrlTemplate NOTIFY currentFrameChanged)
+    Q_PROPERTY(double currentNwpHourFraction READ currentNwpHourFraction NOTIFY currentFrameChanged)
+    Q_PROPERTY(int currentNwpMaxNativeZoom READ currentNwpMaxNativeZoom NOTIFY currentFrameChanged)
     Q_PROPERTY(int currentMaxNativeZoom READ currentMaxNativeZoom NOTIFY currentFrameChanged)
     Q_PROPERTY(QString currentTimestampLabel READ currentTimestampLabel NOTIFY currentFrameChanged)
     Q_PROPERTY(bool currentIsForecast READ currentIsForecast NOTIFY currentFrameChanged)
@@ -82,6 +86,10 @@ public:
     void setPlaybackIntervalMs(int ms);
 
     QString currentTileUrlTemplate() const;
+    QString currentNwpTileUrlTemplate() const;
+    QString currentNwpNextTileUrlTemplate() const;
+    double currentNwpHourFraction() const;
+    int currentNwpMaxNativeZoom() const;
     int currentMaxNativeZoom() const;
     QString currentTimestampLabel() const;
     bool currentIsForecast() const;

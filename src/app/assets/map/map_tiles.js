@@ -238,10 +238,28 @@
 
   function isFrameFullyCached(frame, coords) {
     if (!frame || !frame.tileUrlTemplate) return true;
-    if (frame.forecastKind === "advect") {
+    if (frame.forecastKind === "advect" || frame.forecastKind === "blend") {
       const anchors = M.getOpticalFlowAnchorFrames();
-      if (!anchors) return true;
-      return isFrameFullyCached(anchors.prevFrame, coords) && isFrameFullyCached(anchors.nowFrame, coords);
+      let ok = true;
+      if (anchors && Array.isArray(anchors.frames)) {
+        for (let i = 0; i < anchors.frames.length; i++) {
+          if (!isFrameFullyCached(anchors.frames[i], coords)) ok = false;
+        }
+      }
+      if (frame.forecastKind === "blend" && frame.nwpTileUrlTemplate) {
+        const nwpCoords = getVisibleTileCoords(frame.nwpMaxNativeZoom || 6);
+        const nwpTpls = [frame.nwpTileUrlTemplate];
+        if (frame.nwpNextTileUrlTemplate && frame.nwpNextTileUrlTemplate !== frame.nwpTileUrlTemplate && (frame.nwpHourFraction || 0) > 0.03) {
+          nwpTpls.push(frame.nwpNextTileUrlTemplate);
+        }
+        for (let t = 0; t < nwpTpls.length; t++) {
+          for (let k = 0; k < nwpCoords.length; k++) {
+            const entry = tileCache.get(M.resolveTileUrl(nwpTpls[t], nwpCoords[k][0], nwpCoords[k][1], nwpCoords[k][2]));
+            if (!entry || (!entry.loaded && !entry.failed)) ok = false;
+          }
+        }
+      }
+      return ok;
     }
     const tpls = [frame.tileUrlTemplate];
     if (Array.isArray(frame.extraTileUrlTemplates)) {
@@ -269,11 +287,25 @@
 
   function prefetchFrame(frame, coords) {
     if (!frame || !frame.tileUrlTemplate || Date.now() < state.radarCooldownUntil) return;
-    if (frame.forecastKind === "advect") {
+    if (frame.forecastKind === "advect" || frame.forecastKind === "blend") {
       const anchors = M.getOpticalFlowAnchorFrames();
-      if (anchors) {
-        prefetchFrame(anchors.prevFrame, coords);
-        prefetchFrame(anchors.nowFrame, coords);
+      if (anchors && Array.isArray(anchors.frames)) {
+        for (let i = 0; i < anchors.frames.length; i++) {
+          prefetchFrame(anchors.frames[i], coords);
+        }
+      }
+      if (frame.forecastKind === "blend" && frame.nwpTileUrlTemplate) {
+        const nwpCoords = getVisibleTileCoords(frame.nwpMaxNativeZoom || 6);
+        const nwpTpls = [frame.nwpTileUrlTemplate];
+        if (frame.nwpNextTileUrlTemplate && frame.nwpNextTileUrlTemplate !== frame.nwpTileUrlTemplate && (frame.nwpHourFraction || 0) > 0.03) {
+          nwpTpls.push(frame.nwpNextTileUrlTemplate);
+        }
+        for (let t = 0; t < nwpTpls.length; t++) {
+          for (let k = 0; k < nwpCoords.length; k++) {
+            const url = M.resolveTileUrl(nwpTpls[t], nwpCoords[k][0], nwpCoords[k][1], nwpCoords[k][2]);
+            if (!tileCache.has(url)) M.getTileImage(url, null, true);
+          }
+        }
       }
       return;
     }
@@ -343,7 +375,7 @@
     progressTimer = setTimeout(updateFrameDownloadProgress, 90);
   };
 
-  M.drawTileLayer = function (ctx, tpl, maxNativeZoom, opacity, clearFirst, onTileLoaded, padTiles, isRadar, blurPx) {
+  M.drawTileLayer = function (ctx, tpl, maxNativeZoom, opacity, clearFirst, onTileLoaded, padTiles, isRadar, blurPx, noSmooth) {
     if (!tpl) {
       if (clearFirst && ctx) ctx.clearRect(0, 0, state.width, state.height);
       return true;
@@ -469,7 +501,7 @@
       } else {
         ctx.save();
         ctx.globalAlpha = 1.0;
-        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingEnabled = !noSmooth;
         if (blurPx && blurPx > 0) {
           ctx.filter = "blur(" + blurPx + "px)";
         }

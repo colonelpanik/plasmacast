@@ -155,6 +155,7 @@ public:
     Q_INVOKABLE QVariantMap legendSpecForLayer(const QString &layerId) const;
     Q_INVOKABLE void fetchGridForViewport(double north, double south, double east, double west);
     Q_INVOKABLE void fetchAirQualityGridForViewport(double north, double south, double east, double west);
+    Q_INVOKABLE void fetchSteeringWindGridForViewport(double north, double south, double east, double west);
     Q_INVOKABLE void testOpenWeatherMapKey(const QString &apiKey);
     Q_INVOKABLE void clearCaches();
     Q_INVOKABLE void openFullApp(const QString &page = QString());
@@ -181,6 +182,7 @@ Q_SIGNALS:
     void gridLoadingChanged();
     void gridDataReady(const QVariantMap &gridData);
     void airQualityGridReady(const QVariantMap &gridData);
+    void steeringWindGridReady(const QVariantMap &gridData);
     void gridError(const QString &error);
     void owmKeyTestChanged();
     void secretsUpdated();
