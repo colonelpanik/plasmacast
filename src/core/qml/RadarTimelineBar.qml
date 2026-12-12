@@ -113,7 +113,17 @@ MapTimelineBar {
         }
     }
 
-    Item { Layout.fillWidth: !root.compact }
+    QQC2.Label {
+        visible: !root.compact
+        Layout.fillWidth: true
+        Layout.leftMargin: 6
+        Layout.rightMargin: 6
+        readonly property bool isDarkUi: Kirigami.Theme.backgroundColor.hslLightness < 0.5
+        text: root.controller ? root.controller.basemapAttribution(isDarkUi) : ""
+        font.pointSize: Kirigami.Theme.smallFont.pointSize
+        opacity: 0.72
+        elide: Text.ElideRight
+    }
 
     QQC2.Label {
         visible: !root.compact

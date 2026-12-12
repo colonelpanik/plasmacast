@@ -69,7 +69,7 @@ PlasmoidItem {
         id: fullRoot
 
         Layout.preferredWidth: Kirigami.Units.gridUnit * 25
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 31
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 33
         Layout.minimumWidth: Kirigami.Units.gridUnit * 20
         Layout.minimumHeight: Kirigami.Units.gridUnit * 24
 

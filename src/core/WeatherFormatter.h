@@ -21,7 +21,10 @@ public:
     static QString pressureTrendLabel(const CurrentWeather &current,
                                       const QVector<HourlyForecast> &hourly,
                                       bool imperial);
-    static QString dewPointComfortLabel(double dewPointC, bool imperial);
+    static QString dewPointComfortLabel(double dewPointC,
+                                        double tempC,
+                                        int humidityPercent,
+                                        bool imperial);
     static QString nextPrecipSummary(const QString &minutely15Summary,
                                      const QVector<HourlyForecast> &hourly,
                                      bool use12h);

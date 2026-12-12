@@ -517,7 +517,8 @@ QString WeatherController::pressureTrendLabel() const
 
 QString WeatherController::dewPointComfortLabel() const
 {
-    return WeatherFormatter::dewPointComfortLabel(m_current.dewPointC, m_settings->isImperial());
+    return WeatherFormatter::dewPointComfortLabel(
+        m_current.dewPointC, m_current.temperatureC, m_current.humidity, m_settings->isImperial());
 }
 
 void WeatherController::fetchMinutely15Nowcast(const LocationInfo &location)

@@ -87,7 +87,6 @@ Item {
         property bool isDarkUi: root.isDarkUi
         property string basemapUrlTemplate: root.controller ? root.controller.basemapUrlTemplate(root.isDarkUi) : ""
         property string basemapOverlayUrlTemplate: root.controller ? root.controller.basemapOverlayUrlTemplate(root.isDarkUi) : ""
-        property string basemapAttribution: root.controller ? root.controller.basemapAttribution(root.isDarkUi) : ""
         property string layerMode: root.layerMode
         property string layerKind: root.layerKind
         property string radarTileUrlTemplate: root.currentTileTpl()
@@ -170,7 +169,6 @@ Item {
             isDarkUi: root.isDarkUi,
             basemapUrlTemplate: root.controller ? root.controller.basemapUrlTemplate(root.isDarkUi) : "",
             basemapOverlayUrlTemplate: root.controller ? root.controller.basemapOverlayUrlTemplate(root.isDarkUi) : "",
-            basemapAttribution: root.controller ? root.controller.basemapAttribution(root.isDarkUi) : "",
             layerMode: root.layerMode,
             layerKind: root.layerKind,
             radarTileUrlTemplate: root.currentTileTpl(),

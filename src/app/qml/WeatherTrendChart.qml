@@ -377,7 +377,7 @@ Rectangle {
                                     ? ("☀ " + (arr[i].sunriseLabel || "Rise"))
                                     : ("☾ " + (arr[i].sunsetLabel || "Set"))
                                 ctx.fillStyle = arr[i].isSunrise ? "#fbbf24" : "#93c5fd"
-                                ctx.fillText(sunLbl, Math.max(padL + 26, Math.min(W - padR - 26, tx)), padT - 5)
+                                ctx.fillText(sunLbl, Math.max(padL + 32, Math.min(W - padR - 32, tx)), padT - 5)
                             }
                         }
                     }

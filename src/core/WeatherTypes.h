@@ -162,6 +162,7 @@ public:
     static int moonIlluminationPercent(const QDateTime &utc);
     static QString aqiCategory(int usAqi);
     static QString dewPointComfort(double dewPointC);
+    static QString dewPointComfort(double dewPointC, double tempC, int humidityPercent);
     static QString precipType(int wmoCode, double tempC);
     static QString formatClock(const QDateTime &dt, bool use12h, bool includeMinutes = true);
     static QVariantMap computeAstronomyDetails(double latitude,

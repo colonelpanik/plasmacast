@@ -50,11 +50,21 @@ void OpenWeatherMapProvider::fetchWeather(
         }
         if (--(*pending) == 0) {
             if (!state->daily.isEmpty()) {
+                int targetIdx = 0;
+                const QDate sunDate = sunrise->isValid() ? sunrise->date() : sunset->date();
+                if (sunDate.isValid()) {
+                    for (int i = 0; i < state->daily.size(); ++i) {
+                        if (state->daily.at(i).date == sunDate) {
+                            targetIdx = i;
+                            break;
+                        }
+                    }
+                }
                 if (sunrise->isValid()) {
-                    state->daily[0].sunrise = *sunrise;
+                    state->daily[targetIdx].sunrise = *sunrise;
                 }
                 if (sunset->isValid()) {
-                    state->daily[0].sunset = *sunset;
+                    state->daily[targetIdx].sunset = *sunset;
                 }
             }
             callback(*state, {});

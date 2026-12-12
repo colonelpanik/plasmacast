@@ -8,8 +8,8 @@ Kirigami.ApplicationWindow {
     id: root
 
     title: weatherController.activeLocation && weatherController.activeLocation.name !== ""
-        ? "PlasmaCast — " + weatherController.activeLocation.name
-        : "PlasmaCast"
+        ? weatherController.activeLocation.name
+        : ""
     width: 1120
     height: 760
     minimumWidth: 720

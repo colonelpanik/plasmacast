@@ -239,7 +239,6 @@
     state.isDark = !!cfg.isDarkUi;
     state.basemapTpl = cfg.basemapUrlTemplate || state.basemapTpl;
     state.basemapOverlayTpl = cfg.basemapOverlayUrlTemplate || "";
-    state.basemapAttr = cfg.basemapAttribution || state.basemapAttr;
     state.layerMode = cfg.layerMode || "radar";
     state.layerKind = cfg.layerKind || "radar";
     state.radarTpl = cfg.radarTileUrlTemplate || "";

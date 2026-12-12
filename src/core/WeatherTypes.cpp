@@ -365,6 +365,25 @@ QString WeatherUtils::dewPointComfort(double dewPointC)
     return QStringLiteral("Oppressive");
 }
 
+QString WeatherUtils::dewPointComfort(double dewPointC, double tempC, int humidityPercent)
+{
+    if (dewPointC < 10.0) {
+        if (tempC <= 0.0) {
+            return humidityPercent >= 80 ? QStringLiteral("Freezing") : QStringLiteral("Crisp");
+        }
+        if (tempC < 12.0) {
+            if (humidityPercent >= 85) {
+                return QStringLiteral("Damp");
+            }
+            if (humidityPercent >= 50) {
+                return QStringLiteral("Crisp");
+            }
+            return QStringLiteral("Dry");
+        }
+    }
+    return dewPointComfort(dewPointC);
+}
+
 QString WeatherUtils::precipType(int wmoCode, double tempC)
 {
     if (wmoCode == 95 || wmoCode == 96 || wmoCode == 99) {

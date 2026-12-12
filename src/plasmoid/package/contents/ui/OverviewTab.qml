@@ -143,7 +143,7 @@ Flickable {
 
         ListView {
             Layout.fillWidth: true
-            Layout.preferredHeight: 88
+            Layout.preferredHeight: 98
             orientation: ListView.Horizontal
             spacing: 6
             clip: true
@@ -156,7 +156,7 @@ Flickable {
                 required property string iconName
 
                 width: 66
-                height: 84
+                height: 94
                 radius: 8
                 fillAlpha: 0.7
                 borderAlpha: 0.08
@@ -164,7 +164,7 @@ Flickable {
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 4
-                    spacing: 2
+                    spacing: 1
 
                     PlasmaComponents.Label {
                         Layout.alignment: Qt.AlignHCenter

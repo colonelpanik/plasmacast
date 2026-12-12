@@ -84,10 +84,14 @@ QString WeatherFormatter::pressureTrendLabel(const CurrentWeather &current,
         .arg(arrow, sign, QString::number(deltaHpa, 'f', 1));
 }
 
-QString WeatherFormatter::dewPointComfortLabel(double dewPointC, bool imperial)
+QString WeatherFormatter::dewPointComfortLabel(double dewPointC,
+                                               double tempC,
+                                               int humidityPercent,
+                                               bool imperial)
 {
     return QStringLiteral("Dew pt %1 • %2")
-        .arg(formatTemp(dewPointC, imperial), WeatherUtils::dewPointComfort(dewPointC));
+        .arg(formatTemp(dewPointC, imperial),
+             WeatherUtils::dewPointComfort(dewPointC, tempC, humidityPercent));
 }
 
 QString WeatherFormatter::nextPrecipSummary(const QString &minutely15Summary,
@@ -192,14 +196,39 @@ QVariantList WeatherFormatter::hourlyChartSeries(const QVector<HourlyForecast> &
 
     QHash<QDate, QString> sunrises;
     QHash<QDate, QString> sunsets;
+    QString fallbackSunrise;
+    QString fallbackSunset;
     for (const DailyForecast &d : daily) {
         if (d.sunrise.isValid()) {
-            sunrises.insert(d.date, WeatherUtils::formatClock(d.sunrise, use12h, true));
+            const QString formatted = WeatherUtils::formatClock(d.sunrise, use12h, true);
+            sunrises.insert(d.date, formatted);
+            if (fallbackSunrise.isEmpty()) {
+                fallbackSunrise = formatted;
+            }
         }
         if (d.sunset.isValid()) {
-            sunsets.insert(d.date, WeatherUtils::formatClock(d.sunset, use12h, true));
+            const QString formatted = WeatherUtils::formatClock(d.sunset, use12h, true);
+            sunsets.insert(d.date, formatted);
+            if (fallbackSunset.isEmpty()) {
+                fallbackSunset = formatted;
+            }
         }
     }
+
+    auto resolveSunLabel = [](const QHash<QDate, QString> &map,
+                              const QDate &date,
+                              const QString &fallback) -> QString {
+        if (const QString exact = map.value(date); !exact.isEmpty()) {
+            return exact;
+        }
+        if (const QString prev = map.value(date.addDays(-1)); !prev.isEmpty()) {
+            return prev;
+        }
+        if (const QString next = map.value(date.addDays(1)); !next.isEmpty()) {
+            return next;
+        }
+        return fallback;
+    };
 
     for (int i = 0; i < hourly.size(); ++i) {
         const HourlyForecast &h = hourly.at(i);
@@ -252,8 +281,8 @@ QVariantList WeatherFormatter::hourlyChartSeries(const QVector<HourlyForecast> &
             {QStringLiteral("isDay"), h.isDay},
             {QStringLiteral("isSunrise"), isSunrise},
             {QStringLiteral("isSunset"), isSunset},
-            {QStringLiteral("sunriseLabel"), sunrises.value(d)},
-            {QStringLiteral("sunsetLabel"), sunsets.value(d)},
+            {QStringLiteral("sunriseLabel"), resolveSunLabel(sunrises, d, fallbackSunrise)},
+            {QStringLiteral("sunsetLabel"), resolveSunLabel(sunsets, d, fallbackSunset)},
         });
     }
     return list;

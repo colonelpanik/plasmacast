@@ -299,6 +299,16 @@ private Q_SLOTS:
         QCOMPARE(WeatherUtils::dewPointComfort(21.0), QStringLiteral("Muggy"));
         QCOMPARE(WeatherUtils::dewPointComfort(26.0), QStringLiteral("Oppressive"));
 
+        // Temperature- & humidity-aware cold-air comfort labels
+        QCOMPARE(WeatherUtils::dewPointComfort(-1.3, -1.0, 98), QStringLiteral("Freezing"));
+        QCOMPARE(WeatherUtils::dewPointComfort(-14.0, -10.0, 50), QStringLiteral("Crisp"));
+        QCOMPARE(WeatherUtils::dewPointComfort(4.2, 5.0, 95), QStringLiteral("Damp"));
+        QCOMPARE(WeatherUtils::dewPointComfort(2.0, 8.0, 65), QStringLiteral("Crisp"));
+        QCOMPARE(WeatherUtils::dewPointComfort(-2.0, 8.0, 40), QStringLiteral("Dry"));
+        QCOMPARE(WeatherUtils::dewPointComfort(18.0, 24.0, 70), QStringLiteral("Humid"));
+        QCOMPARE(WeatherFormatter::dewPointComfortLabel(-1.0, -1.0, 98, false),
+                 QStringLiteral("Dew pt -1°C • Freezing"));
+
         QCOMPARE(WeatherUtils::precipType(73, -2.0), QStringLiteral("snow"));
         QCOMPARE(WeatherUtils::precipType(66, -0.5), QStringLiteral("sleet"));
         QCOMPARE(WeatherUtils::precipType(95, 18.0), QStringLiteral("storm"));
@@ -487,6 +497,38 @@ private Q_SLOTS:
 
         hourly[3].pressureHpa = 1012.2;
         QVERIFY(WeatherFormatter::pressureTrendLabel(cur, hourly, false).contains(QStringLiteral("Steady")));
+    }
+
+    void testHourlyChartSunriseFallbackAcrossMidnight()
+    {
+        // Simulates OpenWeatherMap: daily[0] has sunrise/sunset, daily[1] does not
+        DailyForecast day0;
+        day0.date = QDate(2026, 12, 11);
+        day0.sunrise = QDateTime(QDate(2026, 12, 11), QTime(9, 13));
+        day0.sunset = QDateTime(QDate(2026, 12, 11), QTime(15, 13));
+
+        DailyForecast day1;
+        day1.date = QDate(2026, 12, 12);
+
+        QVector<HourlyForecast> hours;
+        auto addHour = [&](const QDate &date, int hour, bool isDay) {
+            HourlyForecast h;
+            h.timestamp = QDateTime(date, QTime(hour, 0));
+            h.isDay = isDay;
+            h.temperatureC = -1.0;
+            hours.append(h);
+        };
+        addHour(QDate(2026, 12, 11), 14, true);
+        addHour(QDate(2026, 12, 11), 17, false); // sunset transition on day 0
+        addHour(QDate(2026, 12, 12), 8, false);
+        addHour(QDate(2026, 12, 12), 11, true);  // sunrise transition on day 1
+
+        const QVariantList series = WeatherFormatter::hourlyChartSeries(hours, {day0, day1}, false, false);
+        QCOMPARE(series.size(), 4);
+        QVERIFY(series.at(1).toMap().value(QStringLiteral("isSunset")).toBool());
+        QCOMPARE(series.at(1).toMap().value(QStringLiteral("sunsetLabel")).toString(), QStringLiteral("15:13"));
+        QVERIFY(series.at(3).toMap().value(QStringLiteral("isSunrise")).toBool());
+        QCOMPARE(series.at(3).toMap().value(QStringLiteral("sunriseLabel")).toString(), QStringLiteral("09:13"));
     }
 };
 
