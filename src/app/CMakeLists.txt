@@ -4,7 +4,11 @@ add_executable(plasmacast
 
 set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(qml/DashboardPage.qml PROPERTIES QT_RESOURCE_ALIAS DashboardPage.qml)
+set_source_files_properties(qml/AqiDetailsDrawer.qml PROPERTIES QT_RESOURCE_ALIAS AqiDetailsDrawer.qml)
+set_source_files_properties(qml/AstronomyDrawer.qml PROPERTIES QT_RESOURCE_ALIAS AstronomyDrawer.qml)
+set_source_files_properties(qml/DailyForecastCard.qml PROPERTIES QT_RESOURCE_ALIAS DailyForecastCard.qml)
 set_source_files_properties(qml/MovingMapsPage.qml PROPERTIES QT_RESOURCE_ALIAS MovingMapsPage.qml)
+set_source_files_properties(qml/MapInspectCard.qml PROPERTIES QT_RESOURCE_ALIAS MapInspectCard.qml)
 set_source_files_properties(qml/WebMovingMap.qml PROPERTIES QT_RESOURCE_ALIAS WebMovingMap.qml)
 set_source_files_properties(qml/CitiesPage.qml PROPERTIES QT_RESOURCE_ALIAS CitiesPage.qml)
 set_source_files_properties(qml/SettingsPage.qml PROPERTIES QT_RESOURCE_ALIAS SettingsPage.qml)
@@ -16,7 +20,11 @@ qt_add_qml_module(plasmacast
     QML_FILES
         qml/Main.qml
         qml/DashboardPage.qml
+        qml/AqiDetailsDrawer.qml
+        qml/AstronomyDrawer.qml
+        qml/DailyForecastCard.qml
         qml/MovingMapsPage.qml
+        qml/MapInspectCard.qml
         qml/WebMovingMap.qml
         qml/CitiesPage.qml
         qml/SettingsPage.qml
@@ -28,7 +36,13 @@ qt_add_resources(plasmacast "map_assets"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/map"
     FILES
         assets/map/moving_map.html
-        assets/map/moving_map.js
+        assets/map/map_state.js
+        assets/map/map_projection.js
+        assets/map/map_tiles.js
+        assets/map/map_optical_flow.js
+        assets/map/map_wind_particles.js
+        assets/map/map_hud.js
+        assets/map/map_main.js
 )
 
 target_compile_definitions(plasmacast

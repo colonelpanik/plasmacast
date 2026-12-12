@@ -1,4 +1,5 @@
 #include "OpenMeteoProvider.h"
+#include "HttpUtils.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -53,15 +54,7 @@ void OpenMeteoProvider::fetchWeather(
     }
     url.setQuery(q);
 
-    QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
-                     QNetworkRequest::AlwaysNetwork);
-
-    QNetworkReply *reply = m_nam->get(req);
+    QNetworkReply *reply = m_nam->get(HttpUtils::makeRequest(url, true));
     connect(reply, &QNetworkReply::finished, this, [reply, callback = std::move(callback)]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
@@ -83,6 +76,142 @@ void OpenMeteoProvider::fetchWeather(
     });
 }
 
+namespace {
+
+struct GridBounds {
+    double latTop = 0.0;
+    double latBot = 0.0;
+    double actualWest = 0.0;
+    double actualEast = 0.0;
+    QString latParam;
+    QString lonParam;
+};
+
+GridBounds buildGridCoordinates(double north, double south, double east, double west, int rows, int cols)
+{
+    GridBounds b;
+    const double clampedNorth = std::clamp(north, -78.0, 78.0);
+    const double clampedSouth = std::clamp(south, -78.0, 78.0);
+    b.latTop = std::max(clampedNorth, clampedSouth);
+    b.latBot = std::min(clampedNorth, clampedSouth);
+
+    double lonSpan = east - west;
+    if (lonSpan <= 0.0) {
+        lonSpan += 360.0;
+    }
+    lonSpan = std::clamp(lonSpan, 0.5, 360.0);
+    b.actualWest = (lonSpan >= 359.0) ? -180.0 : west;
+    b.actualEast = b.actualWest + lonSpan;
+
+    QStringList latList;
+    QStringList lonList;
+    latList.reserve(rows * cols);
+    lonList.reserve(rows * cols);
+
+    for (int r = 0; r < rows; ++r) {
+        const double v = (rows > 1) ? static_cast<double>(r) / (rows - 1) : 0.5;
+        const double lat = b.latTop - v * (b.latTop - b.latBot);
+        for (int c = 0; c < cols; ++c) {
+            const double u = (cols > 1) ? static_cast<double>(c) / (cols - 1) : 0.5;
+            double lon = b.actualWest + u * lonSpan;
+            while (lon > 180.0) {
+                lon -= 360.0;
+            }
+            while (lon < -180.0) {
+                lon += 360.0;
+            }
+            latList << QString::number(lat, 'f', 3);
+            lonList << QString::number(lon, 'f', 3);
+        }
+    }
+
+    b.latParam = latList.join(QLatin1Char(','));
+    b.lonParam = lonList.join(QLatin1Char(','));
+    return b;
+}
+
+bool extractGridPayload(const QByteArray &data,
+                        int rows,
+                        int cols,
+                        const QString &label,
+                        QJsonArray &pointArrayOut,
+                        QJsonArray &timeArrOut,
+                        QVariantList &timestampsOut,
+                        QString &errorOut)
+{
+    QJsonParseError jsonErr;
+    const QJsonDocument doc = QJsonDocument::fromJson(data, &jsonErr);
+    if (jsonErr.error != QJsonParseError::NoError) {
+        errorOut = QStringLiteral("Invalid %1 JSON: %2").arg(label, jsonErr.errorString());
+        return false;
+    }
+
+    if (doc.isArray()) {
+        pointArrayOut = doc.array();
+    } else if (doc.isObject()) {
+        const QJsonObject obj = doc.object();
+        if (obj.value(QStringLiteral("error")).toBool()) {
+            errorOut = obj.value(QStringLiteral("reason")).toString(label + QStringLiteral(" API error"));
+            return false;
+        }
+        pointArrayOut.append(obj);
+    } else {
+        errorOut = QStringLiteral("Unexpected %1 payload").arg(label);
+        return false;
+    }
+
+    const int expectedPoints = rows * cols;
+    if (pointArrayOut.size() < expectedPoints) {
+        errorOut = QStringLiteral("Incomplete %1 payload: expected %2 points, got %3")
+                       .arg(label)
+                       .arg(expectedPoints)
+                       .arg(pointArrayOut.size());
+        return false;
+    }
+
+    const QJsonObject firstHourly = pointArrayOut.at(0).toObject().value(QStringLiteral("hourly")).toObject();
+    timeArrOut = firstHourly.value(QStringLiteral("time")).toArray();
+    const int frameCount = std::min<int>(static_cast<int>(timeArrOut.size()), 24);
+    if (frameCount == 0) {
+        errorOut = QStringLiteral("Empty hourly timestamps in %1 response").arg(label);
+        return false;
+    }
+
+    timestampsOut.reserve(frameCount);
+    for (int f = 0; f < frameCount; ++f) {
+        timestampsOut.append(timeArrOut.at(f).toString());
+    }
+    return true;
+}
+
+QVariantMap assembleGridResult(double north,
+                               double south,
+                               double east,
+                               double west,
+                               int rows,
+                               int cols,
+                               const QVariantList &timestamps,
+                               const QVariantList &frames)
+{
+    double lonSpan = east - west;
+    if (lonSpan <= 0.0) {
+        lonSpan += 360.0;
+    }
+    return QVariantMap{
+        {QStringLiteral("rows"), rows},
+        {QStringLiteral("cols"), cols},
+        {QStringLiteral("north"), north},
+        {QStringLiteral("south"), south},
+        {QStringLiteral("east"), east},
+        {QStringLiteral("west"), west},
+        {QStringLiteral("lonSpan"), lonSpan},
+        {QStringLiteral("timestamps"), timestamps},
+        {QStringLiteral("frames"), frames},
+    };
+}
+
+} // namespace
+
 void OpenMeteoProvider::fetchViewportGrid(
     double north,
     double south,
@@ -95,41 +224,7 @@ void OpenMeteoProvider::fetchViewportGrid(
 {
     rows = std::clamp(rows, 2, 12);
     cols = std::clamp(cols, 2, 14);
-
-    const double clampedNorth = std::clamp(north, -78.0, 78.0);
-    const double clampedSouth = std::clamp(south, -78.0, 78.0);
-    const double latTop = std::max(clampedNorth, clampedSouth);
-    const double latBot = std::min(clampedNorth, clampedSouth);
-
-    double lonSpan = east - west;
-    if (lonSpan <= 0.0) {
-        lonSpan += 360.0;
-    }
-    lonSpan = std::clamp(lonSpan, 0.5, 360.0);
-    const double actualWest = (lonSpan >= 359.0) ? -180.0 : west;
-    const double actualEast = actualWest + lonSpan;
-
-    QStringList latList;
-    QStringList lonList;
-    latList.reserve(rows * cols);
-    lonList.reserve(rows * cols);
-
-    for (int r = 0; r < rows; ++r) {
-        const double v = (rows > 1) ? static_cast<double>(r) / (rows - 1) : 0.5;
-        const double lat = latTop - v * (latTop - latBot);
-        for (int c = 0; c < cols; ++c) {
-            const double u = (cols > 1) ? static_cast<double>(c) / (cols - 1) : 0.5;
-            double lon = actualWest + u * lonSpan;
-            while (lon > 180.0) {
-                lon -= 360.0;
-            }
-            while (lon < -180.0) {
-                lon += 360.0;
-            }
-            latList << QString::number(lat, 'f', 3);
-            lonList << QString::number(lon, 'f', 3);
-        }
-    }
+    const GridBounds b = buildGridCoordinates(north, south, east, west, rows, cols);
 
     const QString base = optionalApiKey.trimmed().isEmpty()
         ? QStringLiteral("https://api.open-meteo.com/v1/forecast")
@@ -137,12 +232,10 @@ void OpenMeteoProvider::fetchViewportGrid(
 
     QUrl url(base);
     QUrlQuery q;
-    q.addQueryItem(QStringLiteral("latitude"), latList.join(QLatin1Char(',')));
-    q.addQueryItem(QStringLiteral("longitude"), lonList.join(QLatin1Char(',')));
-    q.addQueryItem(QStringLiteral("hourly"),
-                   QStringLiteral("temperature_2m,wind_speed_10m,wind_direction_10m,"
-                                  "wind_gusts_10m,cloud_cover,precipitation,pressure_msl,"
-                                  "relative_humidity_2m,snowfall,uv_index"));
+    q.addQueryItem(QStringLiteral("latitude"), b.latParam);
+    q.addQueryItem(QStringLiteral("longitude"), b.lonParam);
+    // Only wind streamlines use weatherGrid (other layers use GeoMet GDPS / OWM tiles)
+    q.addQueryItem(QStringLiteral("hourly"), QStringLiteral("wind_speed_10m,wind_direction_10m"));
     q.addQueryItem(QStringLiteral("forecast_hours"), QStringLiteral("24"));
     q.addQueryItem(QStringLiteral("timezone"), QStringLiteral("GMT"));
     if (!optionalApiKey.trimmed().isEmpty()) {
@@ -150,19 +243,11 @@ void OpenMeteoProvider::fetchViewportGrid(
     }
     url.setQuery(q);
 
-    QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
-                     QNetworkRequest::AlwaysNetwork);
-
-    QNetworkReply *reply = m_nam->get(req);
+    QNetworkReply *reply = m_nam->get(HttpUtils::makeRequest(url, true));
     connect(reply,
             &QNetworkReply::finished,
             this,
-            [reply, latTop, latBot, actualEast, actualWest, rows, cols, callback = std::move(callback)]() {
+            [reply, b, rows, cols, callback = std::move(callback)]() {
                 reply->deleteLater();
                 if (reply->error() != QNetworkReply::NoError) {
                     const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -176,7 +261,7 @@ void OpenMeteoProvider::fetchViewportGrid(
                 QVariantMap grid;
                 QString err;
                 if (!parseGridJson(
-                        reply->readAll(), latTop, latBot, actualEast, actualWest, rows, cols, grid, err)) {
+                        reply->readAll(), b.latTop, b.latBot, b.actualEast, b.actualWest, rows, cols, grid, err)) {
                     callback({}, err);
                     return;
                 }
@@ -195,67 +280,25 @@ void OpenMeteoProvider::fetchAirQualityGrid(
 {
     rows = std::clamp(rows, 2, 9);
     cols = std::clamp(cols, 2, 11);
-
-    const double clampedNorth = std::clamp(north, -78.0, 78.0);
-    const double clampedSouth = std::clamp(south, -78.0, 78.0);
-    const double latTop = std::max(clampedNorth, clampedSouth);
-    const double latBot = std::min(clampedNorth, clampedSouth);
-
-    double lonSpan = east - west;
-    if (lonSpan <= 0.0) {
-        lonSpan += 360.0;
-    }
-    lonSpan = std::clamp(lonSpan, 0.5, 360.0);
-    const double actualWest = (lonSpan >= 359.0) ? -180.0 : west;
-    const double actualEast = actualWest + lonSpan;
-
-    QStringList latList;
-    QStringList lonList;
-    latList.reserve(rows * cols);
-    lonList.reserve(rows * cols);
-
-    for (int r = 0; r < rows; ++r) {
-        const double v = (rows > 1) ? static_cast<double>(r) / (rows - 1) : 0.5;
-        const double lat = latTop - v * (latTop - latBot);
-        for (int c = 0; c < cols; ++c) {
-            const double u = (cols > 1) ? static_cast<double>(c) / (cols - 1) : 0.5;
-            double lon = actualWest + u * lonSpan;
-            while (lon > 180.0) {
-                lon -= 360.0;
-            }
-            while (lon < -180.0) {
-                lon += 360.0;
-            }
-            latList << QString::number(lat, 'f', 3);
-            lonList << QString::number(lon, 'f', 3);
-        }
-    }
+    const GridBounds b = buildGridCoordinates(north, south, east, west, rows, cols);
 
     QUrl url(QStringLiteral("https://air-quality-api.open-meteo.com/v1/air-quality"));
     QUrlQuery q;
-    q.addQueryItem(QStringLiteral("latitude"), latList.join(QLatin1Char(',')));
-    q.addQueryItem(QStringLiteral("longitude"), lonList.join(QLatin1Char(',')));
+    q.addQueryItem(QStringLiteral("latitude"), b.latParam);
+    q.addQueryItem(QStringLiteral("longitude"), b.lonParam);
+    // Only European Pollen uses aqGrid (AQI uses WAQI tiles; Dust uses EUMETSAT/NASA GIBS tiles)
     q.addQueryItem(QStringLiteral("hourly"),
-                   QStringLiteral("european_aqi,us_aqi,pm2_5,dust,"
-                                  "alder_pollen,birch_pollen,grass_pollen,"
+                   QStringLiteral("alder_pollen,birch_pollen,grass_pollen,"
                                   "mugwort_pollen,olive_pollen,ragweed_pollen"));
     q.addQueryItem(QStringLiteral("forecast_hours"), QStringLiteral("24"));
     q.addQueryItem(QStringLiteral("timezone"), QStringLiteral("GMT"));
     url.setQuery(q);
 
-    QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
-                     QNetworkRequest::AlwaysNetwork);
-
-    QNetworkReply *reply = m_nam->get(req);
+    QNetworkReply *reply = m_nam->get(HttpUtils::makeRequest(url, true));
     connect(reply,
             &QNetworkReply::finished,
             this,
-            [reply, latTop, latBot, actualEast, actualWest, rows, cols, callback = std::move(callback)]() {
+            [reply, b, rows, cols, callback = std::move(callback)]() {
                 reply->deleteLater();
                 if (reply->error() != QNetworkReply::NoError) {
                     const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -269,7 +312,7 @@ void OpenMeteoProvider::fetchAirQualityGrid(
                 QVariantMap grid;
                 QString err;
                 if (!parseAirQualityGridJson(
-                        reply->readAll(), latTop, latBot, actualEast, actualWest, rows, cols, grid, err)) {
+                        reply->readAll(), b.latTop, b.latBot, b.actualEast, b.actualWest, rows, cols, grid, err)) {
                     callback({}, err);
                     return;
                 }
@@ -434,74 +477,23 @@ bool OpenMeteoProvider::parseGridJson(const QByteArray &data,
                                       QVariantMap &out,
                                       QString &errorOut)
 {
-    QJsonParseError jsonErr;
-    const QJsonDocument doc = QJsonDocument::fromJson(data, &jsonErr);
-    if (jsonErr.error != QJsonParseError::NoError) {
-        errorOut = QStringLiteral("Invalid Open-Meteo grid JSON: %1").arg(jsonErr.errorString());
-        return false;
-    }
-
     QJsonArray pointArray;
-    if (doc.isArray()) {
-        pointArray = doc.array();
-    } else if (doc.isObject()) {
-        const QJsonObject obj = doc.object();
-        if (obj.value(QStringLiteral("error")).toBool()) {
-            errorOut = obj.value(QStringLiteral("reason")).toString(QStringLiteral("Grid API error"));
-            return false;
-        }
-        pointArray.append(obj);
-    } else {
-        errorOut = QStringLiteral("Unexpected Open-Meteo grid payload");
+    QJsonArray timeArr;
+    QVariantList timestamps;
+    if (!extractGridPayload(data, rows, cols, QStringLiteral("Open-Meteo grid"), pointArray, timeArr, timestamps, errorOut)) {
         return false;
     }
 
     const int expectedPoints = rows * cols;
-    if (pointArray.size() < expectedPoints) {
-        errorOut = QStringLiteral("Incomplete grid payload: expected %1 points, got %2")
-                       .arg(expectedPoints)
-                       .arg(pointArray.size());
-        return false;
-    }
-
-    const QJsonObject firstHourly = pointArray.at(0).toObject().value(QStringLiteral("hourly")).toObject();
-    const QJsonArray timeArr = firstHourly.value(QStringLiteral("time")).toArray();
-    const int frameCount = std::min<int>(static_cast<int>(timeArr.size()), 24);
-    if (frameCount == 0) {
-        errorOut = QStringLiteral("Empty hourly timestamps in grid response");
-        return false;
-    }
-
-    QVariantList timestamps;
-    timestamps.reserve(frameCount);
-    for (int f = 0; f < frameCount; ++f) {
-        timestamps.append(timeArr.at(f).toString());
-    }
-
+    const int frameCount = static_cast<int>(timestamps.size());
     QVariantList frames;
     frames.reserve(frameCount);
 
     for (int f = 0; f < frameCount; ++f) {
         QVariantList uVec;
         QVariantList vVec;
-        QVariantList gusts;
-        QVariantList temps;
-        QVariantList clouds;
-        QVariantList precips;
-        QVariantList pressures;
-        QVariantList humidities;
-        QVariantList snowfalls;
-        QVariantList uvIndices;
         uVec.reserve(expectedPoints);
         vVec.reserve(expectedPoints);
-        gusts.reserve(expectedPoints);
-        temps.reserve(expectedPoints);
-        clouds.reserve(expectedPoints);
-        precips.reserve(expectedPoints);
-        pressures.reserve(expectedPoints);
-        humidities.reserve(expectedPoints);
-        snowfalls.reserve(expectedPoints);
-        uvIndices.reserve(expectedPoints);
 
         for (int p = 0; p < expectedPoints; ++p) {
             const QJsonObject h = pointArray.at(p).toObject().value(QStringLiteral("hourly")).toObject();
@@ -510,52 +502,18 @@ bool OpenMeteoProvider::parseGridJson(const QByteArray &data,
             // Meteorological direction is where wind comes FROM; particle flow vector points TO.
             const double rad = qDegreesToRadians(dirDeg);
             const double speedMs = speedKmh / 3.6;
-            const double u = -speedMs * std::sin(rad); // Eastward component (+X)
-            const double v = -speedMs * std::cos(rad); // Northward component (+Y)
-
-            uVec.append(u);
-            vVec.append(v);
-            gusts.append(h.value(QStringLiteral("wind_gusts_10m")).toArray().at(f).toDouble(speedKmh));
-            temps.append(h.value(QStringLiteral("temperature_2m")).toArray().at(f).toDouble());
-            clouds.append(h.value(QStringLiteral("cloud_cover")).toArray().at(f).toDouble());
-            precips.append(h.value(QStringLiteral("precipitation")).toArray().at(f).toDouble());
-            pressures.append(h.value(QStringLiteral("pressure_msl")).toArray().at(f).toDouble(1013.25));
-            humidities.append(h.value(QStringLiteral("relative_humidity_2m")).toArray().at(f).toDouble());
-            snowfalls.append(h.value(QStringLiteral("snowfall")).toArray().at(f).toDouble());
-            uvIndices.append(h.value(QStringLiteral("uv_index")).toArray().at(f).toDouble());
+            uVec.append(-speedMs * std::sin(rad)); // Eastward component (+X)
+            vVec.append(-speedMs * std::cos(rad)); // Northward component (+Y)
         }
 
         frames.append(QVariantMap{
             {QStringLiteral("time"), timeArr.at(f).toString()},
             {QStringLiteral("u"), uVec},
             {QStringLiteral("v"), vVec},
-            {QStringLiteral("gustKmh"), gusts},
-            {QStringLiteral("tempC"), temps},
-            {QStringLiteral("cloud"), clouds},
-            {QStringLiteral("precip"), precips},
-            {QStringLiteral("pressure"), pressures},
-            {QStringLiteral("humidity"), humidities},
-            {QStringLiteral("snowfall"), snowfalls},
-            {QStringLiteral("uv"), uvIndices},
         });
     }
 
-    double lonSpan = east - west;
-    if (lonSpan <= 0.0) {
-        lonSpan += 360.0;
-    }
-
-    out = QVariantMap{
-        {QStringLiteral("rows"), rows},
-        {QStringLiteral("cols"), cols},
-        {QStringLiteral("north"), north},
-        {QStringLiteral("south"), south},
-        {QStringLiteral("east"), east},
-        {QStringLiteral("west"), west},
-        {QStringLiteral("lonSpan"), lonSpan},
-        {QStringLiteral("timestamps"), timestamps},
-        {QStringLiteral("frames"), frames},
-    };
+    out = assembleGridResult(north, south, east, west, rows, cols, timestamps, frames);
     return true;
 }
 
@@ -569,46 +527,11 @@ bool OpenMeteoProvider::parseAirQualityGridJson(const QByteArray &data,
                                                 QVariantMap &out,
                                                 QString &errorOut)
 {
-    QJsonParseError jsonErr;
-    const QJsonDocument doc = QJsonDocument::fromJson(data, &jsonErr);
-    if (jsonErr.error != QJsonParseError::NoError) {
-        errorOut = QStringLiteral("Invalid Air Quality grid JSON: %1").arg(jsonErr.errorString());
-        return false;
-    }
-
     QJsonArray pointArray;
-    if (doc.isArray()) {
-        pointArray = doc.array();
-    } else if (doc.isObject()) {
-        const QJsonObject obj = doc.object();
-        if (obj.value(QStringLiteral("error")).toBool()) {
-            errorOut = obj.value(QStringLiteral("reason")).toString(QStringLiteral("Air Quality API error"));
-            return false;
-        }
-        pointArray.append(obj);
-    } else {
-        errorOut = QStringLiteral("Unexpected Air Quality grid payload");
-        return false;
-    }
-
-    const int expectedPoints = rows * cols;
-    if (pointArray.size() < expectedPoints) {
-        errorOut = QStringLiteral("Incomplete AQ grid payload");
-        return false;
-    }
-
-    const QJsonObject firstHourly = pointArray.at(0).toObject().value(QStringLiteral("hourly")).toObject();
-    const QJsonArray timeArr = firstHourly.value(QStringLiteral("time")).toArray();
-    const int frameCount = std::min<int>(static_cast<int>(timeArr.size()), 24);
-    if (frameCount == 0) {
-        errorOut = QStringLiteral("Empty AQ timestamps");
-        return false;
-    }
-
+    QJsonArray timeArr;
     QVariantList timestamps;
-    timestamps.reserve(frameCount);
-    for (int f = 0; f < frameCount; ++f) {
-        timestamps.append(timeArr.at(f).toString());
+    if (!extractGridPayload(data, rows, cols, QStringLiteral("Air Quality grid"), pointArray, timeArr, timestamps, errorOut)) {
+        return false;
     }
 
     static const QStringList pollenKeys = {
@@ -620,22 +543,17 @@ bool OpenMeteoProvider::parseAirQualityGridJson(const QByteArray &data,
         QStringLiteral("ragweed_pollen"),
     };
 
+    const int expectedPoints = rows * cols;
+    const int frameCount = static_cast<int>(timestamps.size());
     QVariantList frames;
     frames.reserve(frameCount);
 
     for (int f = 0; f < frameCount; ++f) {
-        QVariantList aqiList;
-        QVariantList dustList;
         QVariantList pollenList;
-        aqiList.reserve(expectedPoints);
-        dustList.reserve(expectedPoints);
         pollenList.reserve(expectedPoints);
 
         for (int p = 0; p < expectedPoints; ++p) {
             const QJsonObject h = pointArray.at(p).toObject().value(QStringLiteral("hourly")).toObject();
-            aqiList.append(h.value(QStringLiteral("european_aqi")).toArray().at(f).toDouble(0.0));
-            dustList.append(h.value(QStringLiteral("dust")).toArray().at(f).toDouble(0.0));
-
             double maxPollen = 0.0;
             for (const QString &k : pollenKeys) {
                 const QJsonValue v = h.value(k).toArray().at(f);
@@ -648,28 +566,11 @@ bool OpenMeteoProvider::parseAirQualityGridJson(const QByteArray &data,
 
         frames.append(QVariantMap{
             {QStringLiteral("time"), timeArr.at(f).toString()},
-            {QStringLiteral("aqi"), aqiList},
-            {QStringLiteral("dust"), dustList},
             {QStringLiteral("pollen"), pollenList},
         });
     }
 
-    double lonSpan = east - west;
-    if (lonSpan <= 0.0) {
-        lonSpan += 360.0;
-    }
-
-    out = QVariantMap{
-        {QStringLiteral("rows"), rows},
-        {QStringLiteral("cols"), cols},
-        {QStringLiteral("north"), north},
-        {QStringLiteral("south"), south},
-        {QStringLiteral("east"), east},
-        {QStringLiteral("west"), west},
-        {QStringLiteral("lonSpan"), lonSpan},
-        {QStringLiteral("timestamps"), timestamps},
-        {QStringLiteral("frames"), frames},
-    };
+    out = assembleGridResult(north, south, east, west, rows, cols, timestamps, frames);
     return true;
 }
 

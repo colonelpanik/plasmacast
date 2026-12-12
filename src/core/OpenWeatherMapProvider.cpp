@@ -1,4 +1,5 @@
 #include "OpenWeatherMapProvider.h"
+#include "HttpUtils.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -68,10 +69,7 @@ void OpenWeatherMapProvider::fetchWeather(
     curQ.addQueryItem(QStringLiteral("appid"), key);
     curUrl.setQuery(curQ);
 
-    QNetworkRequest curReq(curUrl);
-    curReq.setHeader(QNetworkRequest::UserAgentHeader,
-                     QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-    QNetworkReply *curReply = m_nam->get(curReq);
+    QNetworkReply *curReply = m_nam->get(HttpUtils::makeRequest(curUrl));
     connect(curReply, &QNetworkReply::finished, this, [curReply, state, sunrise, sunset, completeOne]() {
         curReply->deleteLater();
         if (curReply->error() != QNetworkReply::NoError) {
@@ -94,10 +92,7 @@ void OpenWeatherMapProvider::fetchWeather(
 
     QUrl fcUrl(QStringLiteral("https://api.openweathermap.org/data/2.5/forecast"));
     fcUrl.setQuery(curQ);
-    QNetworkRequest fcReq(fcUrl);
-    fcReq.setHeader(QNetworkRequest::UserAgentHeader,
-                    QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-    QNetworkReply *fcReply = m_nam->get(fcReq);
+    QNetworkReply *fcReply = m_nam->get(HttpUtils::makeRequest(fcUrl));
     connect(fcReply, &QNetworkReply::finished, this, [fcReply, state, completeOne]() {
         fcReply->deleteLater();
         if (fcReply->error() != QNetworkReply::NoError) {
@@ -137,11 +132,7 @@ void OpenWeatherMapProvider::testApiKey(
     q.addQueryItem(QStringLiteral("appid"), key);
     url.setQuery(q);
 
-    QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-
-    QNetworkReply *reply = m_nam->get(req);
+    QNetworkReply *reply = m_nam->get(HttpUtils::makeRequest(url));
     connect(reply, &QNetworkReply::finished, this, [this, reply, key, callback = std::move(callback)]() {
         reply->deleteLater();
         const int httpCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -151,10 +142,7 @@ void OpenWeatherMapProvider::testApiKey(
             QUrlQuery tq;
             tq.addQueryItem(QStringLiteral("appid"), key);
             tileUrl.setQuery(tq);
-            QNetworkRequest treq(tileUrl);
-            treq.setHeader(QNetworkRequest::UserAgentHeader,
-                           QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-            QNetworkReply *treply = m_nam->get(treq);
+            QNetworkReply *treply = m_nam->get(HttpUtils::makeRequest(tileUrl));
             connect(treply, &QNetworkReply::finished, this, [treply, callback]() {
                 treply->deleteLater();
                 const int tCode = treply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

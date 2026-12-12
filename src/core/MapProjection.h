@@ -34,12 +34,6 @@ public:
     Q_INVOKABLE static QPointF latLonToWorldPixel(double lat, double lon, double zoom);
     Q_INVOKABLE static QPointF worldPixelToLatLon(double px, double py, double zoom);
 
-    Q_INVOKABLE static QVariantMap viewportBounds(double centerLat,
-                                                  double centerLon,
-                                                  double zoom,
-                                                  double widthPx,
-                                                  double heightPx);
-
     Q_INVOKABLE static QVariantList visibleTiles(double centerLat,
                                                  double centerLon,
                                                  double zoom,

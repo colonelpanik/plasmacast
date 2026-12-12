@@ -48,27 +48,6 @@ QPointF MapProjection::worldPixelToLatLon(double px, double py, double zoom)
     return QPointF(lat, lon);
 }
 
-QVariantMap MapProjection::viewportBounds(double centerLat,
-                                          double centerLon,
-                                          double zoom,
-                                          double widthPx,
-                                          double heightPx)
-{
-    const QPointF centerPx = latLonToWorldPixel(centerLat, centerLon, zoom);
-    const QPointF topLeft = worldPixelToLatLon(centerPx.x() - widthPx * 0.5,
-                                               centerPx.y() - heightPx * 0.5,
-                                               zoom);
-    const QPointF bottomRight = worldPixelToLatLon(centerPx.x() + widthPx * 0.5,
-                                                   centerPx.y() + heightPx * 0.5,
-                                                   zoom);
-    return QVariantMap{
-        {QStringLiteral("north"), topLeft.x()},
-        {QStringLiteral("west"), topLeft.y()},
-        {QStringLiteral("south"), bottomRight.x()},
-        {QStringLiteral("east"), bottomRight.y()},
-    };
-}
-
 QVariantList MapProjection::visibleTiles(double centerLat,
                                          double centerLon,
                                          double zoom,

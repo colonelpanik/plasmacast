@@ -16,7 +16,6 @@ class SecretStore : public QObject {
     QML_UNCREATABLE("Owned by WeatherController")
     Q_PROPERTY(QString openWeatherMapApiKey READ openWeatherMapApiKey NOTIFY keysChanged)
     Q_PROPERTY(QString openMeteoApiKey READ openMeteoApiKey NOTIFY keysChanged)
-    Q_PROPERTY(bool walletAvailable READ walletAvailable NOTIFY walletStateChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY walletStateChanged)
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY walletStateChanged)
 

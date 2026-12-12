@@ -1,10 +1,21 @@
 add_library(plasmacastcore SHARED)
 
 target_sources(plasmacastcore PRIVATE
+    HttpUtils.h
     WeatherTypes.h
     WeatherTypes.cpp
+    WeatherFormatter.h
+    WeatherFormatter.cpp
     MapProjection.h
     MapProjection.cpp
+    MapLayerCatalog.h
+    MapLayerCatalog.cpp
+    SnapshotStore.h
+    SnapshotStore.cpp
+    AlertService.h
+    AlertService.cpp
+    AirQualityService.h
+    AirQualityService.cpp
     SecretStore.h
     SecretStore.cpp
     AppSettings.h
@@ -27,6 +38,15 @@ target_sources(plasmacastcore PRIVATE
     WeatherController.cpp
 )
 
+set_source_files_properties(qml/ThemeTokens.qml PROPERTIES
+    QT_RESOURCE_ALIAS ThemeTokens.qml
+    QT_QML_SINGLETON_TYPE TRUE
+)
+set_source_files_properties(qml/SurfaceCard.qml PROPERTIES QT_RESOURCE_ALIAS SurfaceCard.qml)
+set_source_files_properties(qml/MapLegendCard.qml PROPERTIES QT_RESOURCE_ALIAS MapLegendCard.qml)
+set_source_files_properties(qml/MapTimelineBar.qml PROPERTIES QT_RESOURCE_ALIAS MapTimelineBar.qml)
+set_source_files_properties(qml/AlertsBanner.qml PROPERTIES QT_RESOURCE_ALIAS AlertsBanner.qml)
+set_source_files_properties(qml/RadarSourceCombo.qml PROPERTIES QT_RESOURCE_ALIAS RadarSourceCombo.qml)
 set_source_files_properties(qml/NativeRadarMap.qml PROPERTIES QT_RESOURCE_ALIAS NativeRadarMap.qml)
 set_source_files_properties(qml/RadarTimelineBar.qml PROPERTIES QT_RESOURCE_ALIAS RadarTimelineBar.qml)
 set_source_files_properties(qml/CitySearchField.qml PROPERTIES QT_RESOURCE_ALIAS CitySearchField.qml)
@@ -42,6 +62,12 @@ qt_add_qml_module(plasmacastcore
     CLASS_NAME PlasmaCastCorePlugin
     NO_GENERATE_PLUGIN_SOURCE
     QML_FILES
+        qml/ThemeTokens.qml
+        qml/SurfaceCard.qml
+        qml/MapLegendCard.qml
+        qml/MapTimelineBar.qml
+        qml/AlertsBanner.qml
+        qml/RadarSourceCombo.qml
         qml/NativeRadarMap.qml
         qml/RadarTimelineBar.qml
         qml/CitySearchField.qml

@@ -9,7 +9,8 @@ KCM.SimpleKCM {
     id: root
 
     WeatherController {
-        id: controller
+        id: weatherController
+        autoFetch: false
     }
 
     Kirigami.FormLayout {
@@ -28,29 +29,14 @@ KCM.SimpleKCM {
                 { id: "open-meteo", label: "Open-Meteo (Free, No Key)" },
                 { id: "openweathermap", label: "OpenWeatherMap (API Key)" }
             ]
-            currentIndex: controller.settings.weatherProvider === "openweathermap" ? 1 : 0
-            onActivated: controller.settings.weatherProvider = currentValue
+            currentIndex: weatherController.settings.weatherProvider === "openweathermap" ? 1 : 0
+            onActivated: weatherController.settings.weatherProvider = currentValue
         }
 
-        QQC2.ComboBox {
+        RadarSourceCombo {
             Kirigami.FormData.label: "Default radar source:"
-            textRole: "label"
-            valueRole: "id"
-            model: [
-                { id: "auto", label: "Auto (Best Free for City, or API Key if set)" },
-                { id: "eumetsat_rain", label: "EUMETSAT Europe/Africa Rain (Free)" },
-                { id: "dwd_eu", label: "DWD Europe Radar (Free)" },
-                { id: "nexrad", label: "IEM / NOAA NEXRAD (US HD, Free)" },
-                { id: "geomet_ca", label: "MSC GeoMet Radar (Canada 1km, Free)" },
-                { id: "rainviewer", label: "RainViewer (Global, Free)" },
-                { id: "owm", label: "OpenWeatherMap Map Tiles (Key)" }
-            ]
-            currentIndex: {
-                const ids = ["auto", "eumetsat_rain", "dwd_eu", "nexrad", "geomet_ca", "rainviewer", "owm"]
-                const idx = ids.indexOf(controller.settings.radarSource)
-                return idx >= 0 ? idx : 0
-            }
-            onActivated: controller.settings.radarSource = currentValue
+            controller: weatherController
+            mode: "global"
         }
 
         Kirigami.Separator {
@@ -67,31 +53,31 @@ KCM.SimpleKCM {
                 Layout.preferredWidth: 220
                 echoMode: TextInput.Password
                 placeholderText: "Optional OWM API key"
-                text: controller.secrets.openWeatherMapApiKey
+                text: weatherController.secrets.openWeatherMapApiKey
             }
 
             QQC2.Button {
                 text: "Save"
-                onClicked: controller.secrets.saveOpenWeatherMapApiKey(owmKeyField.text)
+                onClicked: weatherController.secrets.saveOpenWeatherMapApiKey(owmKeyField.text)
             }
 
             QQC2.Button {
                 text: "Test"
-                onClicked: controller.testOpenWeatherMapKey(owmKeyField.text)
+                onClicked: weatherController.testOpenWeatherMapKey(owmKeyField.text)
             }
         }
 
         QQC2.Label {
-            visible: controller.owmKeyTestMessage !== ""
-            text: controller.owmKeyTestMessage
-            color: controller.owmKeyTestOk
+            visible: weatherController.owmKeyTestMessage !== ""
+            text: weatherController.owmKeyTestMessage
+            color: weatherController.owmKeyTestOk
                 ? Kirigami.Theme.positiveTextColor
                 : Kirigami.Theme.negativeTextColor
             font.pointSize: Kirigami.Theme.smallFont.pointSize
         }
 
         QQC2.Label {
-            text: controller.secrets.statusMessage
+            text: weatherController.secrets.statusMessage
             opacity: 0.7
             font.pointSize: Kirigami.Theme.smallFont.pointSize
         }

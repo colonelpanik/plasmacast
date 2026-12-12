@@ -11,9 +11,9 @@ Rectangle {
     property string subtitle: ""
     property string iconName: ""
 
-    radius: 10
-    color: Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.72)
-    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+    radius: ThemeTokens.radiusMd
+    color: ThemeTokens.cardFill(0.72)
+    border.color: ThemeTokens.subtleBorder(0.10)
     implicitHeight: contentCol.implicitHeight + Kirigami.Units.largeSpacing * 2
     implicitWidth: 140
 

@@ -36,9 +36,6 @@
   #radarCanvas { pointer-events: none; }
   #particleCanvas { pointer-events: none; }
   #hudCanvas { pointer-events: none; }
-  #attribution {
-    display: none;
-  }
 </style>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -49,8 +46,13 @@
   <canvas id="radarCanvas"></canvas>
   <canvas id="particleCanvas"></canvas>
   <canvas id="hudCanvas"></canvas>
-  <div id="attribution">Tiles © Esri • Open-Meteo</div>
 </div>
-<script src="moving_map.js"></script>
+<script src="map_state.js"></script>
+<script src="map_projection.js"></script>
+<script src="map_tiles.js"></script>
+<script src="map_optical_flow.js"></script>
+<script src="map_wind_particles.js"></script>
+<script src="map_hud.js"></script>
+<script src="map_main.js"></script>
 </body>
 </html>

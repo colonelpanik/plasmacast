@@ -1,4 +1,5 @@
 #include "GeocodingService.h"
+#include "HttpUtils.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -160,18 +161,10 @@ void GeocodingService::executePendingSearch()
     q.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
     url.setQuery(q);
 
-    QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
-                     QNetworkRequest::AlwaysNetwork);
-
     m_loading = true;
     Q_EMIT loadingChanged();
 
-    QNetworkReply *reply = m_nam->get(req);
+    QNetworkReply *reply = m_nam->get(HttpUtils::makeRequest(url, true));
     m_activeReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();

@@ -1,14 +1,16 @@
 #pragma once
 
+#include "AirQualityService.h"
+#include "AlertService.h"
 #include "AppSettings.h"
 #include "GeocodingService.h"
+#include "MapLayerCatalog.h"
 #include "RadarTimelineModel.h"
 #include "SecretStore.h"
 #include "WeatherModels.h"
 #include "WeatherTypes.h"
 
 #include <QObject>
-#include <QSet>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -34,6 +36,7 @@ class WeatherController : public QObject {
     Q_PROPERTY(PlasmaCast::DailyForecastModel *dailyModel READ dailyModel CONSTANT)
     Q_PROPERTY(PlasmaCast::RadarTimelineModel *radarModel READ radarModel CONSTANT)
 
+    Q_PROPERTY(bool autoFetch READ autoFetch WRITE setAutoFetch NOTIFY autoFetchChanged)
     Q_PROPERTY(PlasmaCast::LocationInfo activeLocation READ activeLocation NOTIFY activeLocationChanged)
     Q_PROPERTY(PlasmaCast::CurrentWeather currentWeather READ currentWeather NOTIFY weatherChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
@@ -43,9 +46,6 @@ class WeatherController : public QObject {
     Q_PROPERTY(QString todaySunset READ todaySunset NOTIFY weatherChanged)
     Q_PROPERTY(double todayHighC READ todayHighC NOTIFY weatherChanged)
     Q_PROPERTY(double todayLowC READ todayLowC NOTIFY weatherChanged)
-    Q_PROPERTY(QVariantList hourlyChartTemps READ hourlyChartTemps NOTIFY weatherChanged)
-    Q_PROPERTY(QVariantList hourlyChartPrecipProb READ hourlyChartPrecipProb NOTIFY weatherChanged)
-    Q_PROPERTY(QVariantList hourlyChartLabels READ hourlyChartLabels NOTIFY weatherChanged)
     Q_PROPERTY(QVariantList hourlyChartSeries READ hourlyChartSeries NOTIFY weatherChanged)
     Q_PROPERTY(QString pressureTrendLabel READ pressureTrendLabel NOTIFY weatherChanged)
     Q_PROPERTY(QString dewPointComfortLabel READ dewPointComfortLabel NOTIFY weatherChanged)
@@ -63,14 +63,13 @@ class WeatherController : public QObject {
     Q_PROPERTY(QString autoDetectedRadarLabel READ autoDetectedRadarLabel NOTIFY radarSelectionChanged)
     Q_PROPERTY(QString fallbackRadarSource READ fallbackRadarSource NOTIFY radarSelectionChanged)
     Q_PROPERTY(QString fallbackRadarLabel READ fallbackRadarLabel NOTIFY radarSelectionChanged)
-    Q_PROPERTY(QVariantList lightningFrames READ lightningFrames NOTIFY radarSelectionChanged)
     Q_PROPERTY(QVariantList availableMapLayers READ availableMapLayers NOTIFY radarSelectionChanged)
+    Q_PROPERTY(QVariantList radarSourceModel READ radarSourceModel NOTIFY radarSelectionChanged)
     Q_PROPERTY(QString moonPhaseLabel READ moonPhaseLabel NOTIFY weatherChanged)
     Q_PROPERTY(QVariantMap astronomyDetails READ astronomyDetails NOTIFY weatherChanged)
     Q_PROPERTY(QString nextPrecipSummary READ nextPrecipSummary NOTIFY weatherChanged)
     Q_PROPERTY(int currentUsAqi READ currentUsAqi NOTIFY aqiChanged)
     Q_PROPERTY(QString currentAqiCategory READ currentAqiCategory NOTIFY aqiChanged)
-    Q_PROPERTY(double currentPm25 READ currentPm25 NOTIFY aqiChanged)
     Q_PROPERTY(QVariantList activeAlerts READ activeAlerts NOTIFY alertsChanged)
     Q_PROPERTY(int alertCount READ alertCount NOTIFY alertsChanged)
     Q_PROPERTY(QVariantMap inspectedPoint READ inspectedPoint NOTIFY inspectedPointChanged)
@@ -90,6 +89,9 @@ public:
     DailyForecastModel *dailyModel() const { return m_dailyModel; }
     RadarTimelineModel *radarModel() const { return m_radarModel; }
 
+    bool autoFetch() const { return m_autoFetch; }
+    void setAutoFetch(bool enabled);
+
     LocationInfo activeLocation() const { return m_settings->activeLocation(); }
     CurrentWeather currentWeather() const { return m_current; }
     bool loading() const { return m_loading; }
@@ -99,15 +101,12 @@ public:
     QString todaySunset() const;
     double todayHighC() const;
     double todayLowC() const;
-    QVariantList hourlyChartTemps() const;
-    QVariantList hourlyChartPrecipProb() const;
-    QVariantList hourlyChartLabels() const;
     QVariantList hourlyChartSeries() const;
     QString pressureTrendLabel() const;
     QString dewPointComfortLabel() const;
     QVariantList minutely15Precip() const { return m_minutely15Precip; }
     bool hasMinutely15Precip() const { return m_hasMinutely15Precip; }
-    QVariantMap airQualityDetails() const { return m_airQualityDetails; }
+    QVariantMap airQualityDetails() const { return m_airQualityService->airQualityDetails(); }
     QVariantMap modelComparisonData() const { return m_modelComparisonData; }
     bool modelComparisonLoading() const { return m_modelComparisonLoading; }
     bool gridLoading() const { return m_gridLoading; }
@@ -119,28 +118,20 @@ public:
     QString autoDetectedRadarLabel() const;
     QString fallbackRadarSource() const;
     QString fallbackRadarLabel() const;
-    QVariantList lightningFrames() const;
     QVariantList availableMapLayers() const;
+    QVariantList radarSourceModel() const;
     QString moonPhaseLabel() const;
     QVariantMap astronomyDetails() const;
     QString nextPrecipSummary() const;
-    int currentUsAqi() const { return m_currentUsAqi; }
-    QString currentAqiCategory() const;
-    double currentPm25() const { return m_currentPm25; }
-    QVariantList activeAlerts() const { return m_activeAlerts; }
-    int alertCount() const { return static_cast<int>(m_activeAlerts.size()); }
+    int currentUsAqi() const { return m_airQualityService->currentUsAqi(); }
+    QString currentAqiCategory() const { return m_airQualityService->currentAqiCategory(); }
+    QVariantList activeAlerts() const { return m_alertService->activeAlerts(); }
+    int alertCount() const { return m_alertService->alertCount(); }
     QVariantMap inspectedPoint() const { return m_inspectedPoint; }
     bool detectingLocation() const { return m_detectingLocation; }
     QString detectLocationError() const { return m_detectLocationError; }
     bool showingCachedData() const { return m_showingCachedData; }
     QVariantList savedCityPins() const;
-
-    static QHash<QString, CityWeatherSummary> parseBatchedSummariesJson(
-        const QByteArray &jsonData, const QVector<LocationInfo> &locations);
-    static QVariantList parseEcccAlertsJson(
-        const QByteArray &jsonData, const QString &fallbackArea, bool use12h);
-    static QVariantMap parseModelComparisonJson(
-        const QByteArray &jsonData, bool imperial, bool use12h);
 
     Q_INVOKABLE void refreshWeather();
     Q_INVOKABLE void refreshAll();
@@ -160,6 +151,8 @@ public:
     Q_INVOKABLE QString resolveRadarSource(const PlasmaCast::LocationInfo &location) const;
     Q_INVOKABLE QVariantList overlayFramesForLayer(const QString &layerId) const;
     Q_INVOKABLE QString overlayAttributionForLayer(const QString &layerId) const;
+    Q_INVOKABLE QString openActionLabelForLayer(const QString &layerId) const;
+    Q_INVOKABLE QVariantMap legendSpecForLayer(const QString &layerId) const;
     Q_INVOKABLE void fetchGridForViewport(double north, double south, double east, double west);
     Q_INVOKABLE void fetchAirQualityGridForViewport(double north, double south, double east, double west);
     Q_INVOKABLE void testOpenWeatherMapKey(const QString &apiKey);
@@ -180,6 +173,7 @@ public:
     Q_INVOKABLE QString wmsImageUrl(const QString &urlTemplate, const QString &bbox3857, int widthPx, int heightPx) const;
 
 Q_SIGNALS:
+    void autoFetchChanged();
     void activeLocationChanged();
     void weatherChanged();
     void loadingChanged();
@@ -201,20 +195,13 @@ Q_SIGNALS:
     void modelComparisonChanged();
 
 private:
+    void startBackgroundServices();
     void syncModelsFromSettings();
     void syncRadarSourceForActiveCity();
     void updateRefreshTimer();
-    void fetchCurrentAqi(const LocationInfo &location);
     void fetchMinutely15Nowcast(const LocationInfo &location);
-    void fetchActiveAlerts(const LocationInfo &location);
-    void enrichMeteoalarmCapDetails(const QString &locId, const QString &capUrl);
-    void persistActiveAlertsToSnapshot();
-    void sendDesktopNotification(const QString &title, const QString &body, bool urgent);
-    static QString snapshotDirectoryPath();
-    static QString snapshotFilePathForId(const QString &locationId);
     bool loadCachedSnapshot(const LocationInfo &location);
-    void saveCachedSnapshot(const LocationInfo &location, const WeatherBundle &bundle, int usAqi, double pm25);
-    void seedSavedCitySummariesFromSnapshots();
+    void persistCurrentSnapshot();
 
     QNetworkAccessManager *m_nam = nullptr;
     QNetworkDiskCache *m_diskCache = nullptr;
@@ -228,6 +215,8 @@ private:
     RadarTimelineModel *m_radarModel = nullptr;
     OpenMeteoProvider *m_openMeteo = nullptr;
     OpenWeatherMapProvider *m_owm = nullptr;
+    AlertService *m_alertService = nullptr;
+    AirQualityService *m_airQualityService = nullptr;
 
     QTimer m_refreshTimer;
     QTimer m_clockTimer;
@@ -241,19 +230,16 @@ private:
     QString m_owmKeyTestMessage;
     bool m_owmKeyTestOk = false;
 
-    int m_currentUsAqi = -1;
-    double m_currentPm25 = 0.0;
-    QVariantMap m_airQualityDetails;
     QVariantList m_minutely15Precip;
     bool m_hasMinutely15Precip = false;
     QString m_minutely15Summary;
     QVariantMap m_modelComparisonData;
     bool m_modelComparisonLoading = false;
     QString m_modelComparisonLocId;
-    QVariantList m_activeAlerts;
-    QSet<QString> m_notifiedAlertIds;
     QVariantMap m_inspectedPoint;
     int m_inspectGeneration = 0;
+    bool m_autoFetch = true;
+    bool m_backgroundStarted = false;
     bool m_detectingLocation = false;
     QString m_detectLocationError;
 };

@@ -295,6 +295,19 @@ Rectangle {
                     if (W <= 10 || H <= 10) return
                     ctx.clearRect(0, 0, W, H)
 
+                    const padL = 38
+                    const padR = 16
+                    const padT = 26
+                    const padB = 34
+                    const plotW = Math.max(10, W - padL - padR)
+                    const plotH = Math.max(10, H - padT - padB)
+                    const palette = {
+                        text: root.isDark ? "rgba(241, 245, 249, 0.85)" : "rgba(15, 23, 42, 0.85)",
+                        muted: root.isDark ? "rgba(203, 213, 225, 0.55)" : "rgba(51, 65, 85, 0.58)",
+                        grid: root.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.09)",
+                        hairline: root.isDark ? "rgba(255,255,255,0.42)" : "rgba(15,23,42,0.35)"
+                    }
+
                     function fillTopRounded(x, y, w, h, r) {
                         const rad = Math.min(r, w * 0.5, h)
                         ctx.beginPath()
@@ -308,26 +321,74 @@ Rectangle {
                         ctx.fill()
                     }
 
-                    const padL = 38
-                    const padR = 16
-                    const padT = 26
-                    const padB = 34
-                    const plotW = Math.max(10, W - padL - padR)
-                    const plotH = Math.max(10, H - padT - padB)
+                    function drawHorizontalGrid(steps, labelFn) {
+                        ctx.font = "11px system-ui, sans-serif"
+                        ctx.textAlign = "right"
+                        ctx.textBaseline = "middle"
+                        for (let g = 0; g <= steps; ++g) {
+                            const frac = g / steps
+                            const gy = padT + plotH * (1 - frac)
+                            ctx.strokeStyle = palette.grid
+                            ctx.lineWidth = 1
+                            ctx.beginPath()
+                            ctx.moveTo(padL, gy)
+                            ctx.lineTo(W - padR, gy)
+                            ctx.stroke()
+                            ctx.fillStyle = palette.muted
+                            ctx.fillText(labelFn(frac, g), padL - 6, gy)
+                        }
+                    }
 
-                    const textCol = root.isDark ? "rgba(241, 245, 249, 0.85)" : "rgba(15, 23, 42, 0.85)"
-                    const mutedCol = root.isDark ? "rgba(203, 213, 225, 0.55)" : "rgba(51, 65, 85, 0.58)"
-                    const gridCol = root.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.09)"
+                    function drawHoverHairline(hx) {
+                        ctx.strokeStyle = palette.hairline
+                        ctx.lineWidth = 1
+                        ctx.beginPath()
+                        ctx.moveTo(hx, padT)
+                        ctx.lineTo(hx, padT + plotH)
+                        ctx.stroke()
+                    }
 
-                    // --- MODELS TAB ---
-                    if (root.activeTab === "models") {
+                    function drawDayNightBackdrop(arr, n, slotW) {
+                        for (let i = 0; i < n; ++i) {
+                            const x0 = padL + Math.max(0, (i - 0.5) * slotW)
+                            const x1 = padL + Math.min(plotW, (i + 0.5) * slotW)
+                            ctx.fillStyle = arr[i].isDay
+                                ? (root.isDark ? "rgba(251, 191, 36, 0.055)" : "rgba(251, 191, 36, 0.13)")
+                                : (root.isDark ? "rgba(15, 23, 42, 0.36)" : "rgba(30, 41, 59, 0.09)")
+                            ctx.fillRect(x0, padT, x1 - x0, plotH)
+                        }
+                        ctx.font = "600 10px system-ui, sans-serif"
+                        ctx.textAlign = "center"
+                        ctx.textBaseline = "bottom"
+                        for (let i = 1; i < n; ++i) {
+                            if (arr[i].isSunrise || arr[i].isSunset) {
+                                const tx = padL + (i - 0.5) * slotW
+                                ctx.save()
+                                ctx.strokeStyle = arr[i].isSunrise ? "rgba(251, 191, 36, 0.48)" : "rgba(147, 197, 253, 0.45)"
+                                ctx.setLineDash([3, 3])
+                                ctx.lineWidth = 1.2
+                                ctx.beginPath()
+                                ctx.moveTo(tx, padT)
+                                ctx.lineTo(tx, padT + plotH)
+                                ctx.stroke()
+                                ctx.restore()
+
+                                const sunLbl = arr[i].isSunrise
+                                    ? ("☀ " + (arr[i].sunriseLabel || "Rise"))
+                                    : ("☾ " + (arr[i].sunsetLabel || "Set"))
+                                ctx.fillStyle = arr[i].isSunrise ? "#fbbf24" : "#93c5fd"
+                                ctx.fillText(sunLbl, Math.max(padL + 26, Math.min(W - padR - 26, tx)), padT - 5)
+                            }
+                        }
+                    }
+
+                    function paintModelsTab() {
                         const mc = root.controller ? root.controller.modelComparisonData : null
                         if (!mc || !mc.valid || !mc.models || mc.models.length === 0) return
                         const n = Math.min(root.spanHours, mc.labels ? mc.labels.length : 0)
                         if (n < 2) return
 
-                        let minV = 1e9
-                        let maxV = -1e9
+                        let minV = 1e9, maxV = -1e9
                         for (let m = 0; m < mc.models.length; ++m) {
                             const vals = root.modelMetric === "temp" ? mc.models[m].temps : mc.models[m].precips
                             if (!vals) continue
@@ -350,29 +411,13 @@ Rectangle {
                         }
                         const spanV = Math.max(0.1, maxV - minV)
 
-                        // Horizontal gridlines & Y labels
-                        ctx.font = "11px system-ui, sans-serif"
-                        ctx.textAlign = "right"
-                        ctx.textBaseline = "middle"
-                        for (let g = 0; g <= 3; ++g) {
-                            const frac = g / 3
-                            const gy = padT + plotH * (1 - frac)
+                        drawHorizontalGrid(3, (frac) => {
                             const val = minV + spanV * frac
-                            ctx.strokeStyle = gridCol
-                            ctx.lineWidth = 1
-                            ctx.beginPath()
-                            ctx.moveTo(padL, gy)
-                            ctx.lineTo(W - padR, gy)
-                            ctx.stroke()
-
-                            ctx.fillStyle = mutedCol
-                            const lbl = root.modelMetric === "temp"
+                            return root.modelMetric === "temp"
                                 ? (Math.round(val) + "°")
                                 : val.toFixed(root.isImperial ? 2 : 1)
-                            ctx.fillText(lbl, padL - 6, gy)
-                        }
+                        })
 
-                        // Draw each model curve
                         for (let m = 0; m < mc.models.length; ++m) {
                             const mod = mc.models[m]
                             const vals = root.modelMetric === "temp" ? mod.temps : mod.precips
@@ -383,41 +428,25 @@ Rectangle {
                             let started = false
                             for (let i = 0; i < Math.min(n, vals.length); ++i) {
                                 const v = vals[i]
-                                if (v === null || v === undefined || !isFinite(v)) {
-                                    started = false
-                                    continue
-                                }
+                                if (v === null || v === undefined || !isFinite(v)) { started = false; continue }
                                 const px = padL + (i / (n - 1)) * plotW
                                 const py = padT + plotH * (1 - (v - minV) / spanV)
-                                if (!started) {
-                                    ctx.moveTo(px, py)
-                                    started = true
-                                } else {
-                                    ctx.lineTo(px, py)
-                                }
+                                if (!started) { ctx.moveTo(px, py); started = true } else ctx.lineTo(px, py)
                             }
                             ctx.stroke()
                         }
 
-                        // X-axis time labels
                         ctx.textAlign = "center"
                         ctx.textBaseline = "top"
-                        ctx.fillStyle = mutedCol
+                        ctx.fillStyle = palette.muted
                         const step = root.spanHours === 24 ? 3 : 6
                         for (let i = 0; i < n; i += step) {
-                            const px = padL + (i / (n - 1)) * plotW
-                            ctx.fillText(mc.labels[i] || "", px, H - padB + 10)
+                            ctx.fillText(mc.labels[i] || "", padL + (i / (n - 1)) * plotW, H - padB + 10)
                         }
 
-                        // Hover hairline
                         if (root.hoveredIndex >= 0 && root.hoveredIndex < n) {
                             const hx = padL + (root.hoveredIndex / (n - 1)) * plotW
-                            ctx.strokeStyle = root.isDark ? "rgba(255,255,255,0.4)" : "rgba(15,23,42,0.35)"
-                            ctx.lineWidth = 1
-                            ctx.beginPath()
-                            ctx.moveTo(hx, padT)
-                            ctx.lineTo(hx, padT + plotH)
-                            ctx.stroke()
+                            drawHoverHairline(hx)
                             for (let m = 0; m < mc.models.length; ++m) {
                                 const mod = mc.models[m]
                                 const vals = root.modelMetric === "temp" ? mod.temps : mod.precips
@@ -434,85 +463,20 @@ Rectangle {
                                 ctx.stroke()
                             }
                         }
-                        return
                     }
 
-                    // --- TEMP / PRECIP / WIND TABS ---
-                    const arr = root.series
-                    const n = arr ? arr.length : 0
-                    if (n < 2) return
-
-                    const slotW = plotW / (n - 1)
-
-                    // 1. Day / Night shading behind all 3 tabs
-                    for (let i = 0; i < n; ++i) {
-                        const x0 = padL + Math.max(0, (i - 0.5) * slotW)
-                        const x1 = padL + Math.min(plotW, (i + 0.5) * slotW)
-                        if (arr[i].isDay) {
-                            ctx.fillStyle = root.isDark ? "rgba(251, 191, 36, 0.055)" : "rgba(251, 191, 36, 0.13)"
-                        } else {
-                            ctx.fillStyle = root.isDark ? "rgba(15, 23, 42, 0.36)" : "rgba(30, 41, 59, 0.09)"
-                        }
-                        ctx.fillRect(x0, padT, x1 - x0, plotH)
-                    }
-
-                    // 2. Sunrise / Sunset markers along day/night transitions
-                    ctx.font = "600 10px system-ui, sans-serif"
-                    ctx.textAlign = "center"
-                    ctx.textBaseline = "bottom"
-                    for (let i = 1; i < n; ++i) {
-                        if (arr[i].isSunrise || arr[i].isSunset) {
-                            const tx = padL + (i - 0.5) * slotW
-                            ctx.save()
-                            ctx.strokeStyle = arr[i].isSunrise
-                                ? "rgba(251, 191, 36, 0.48)"
-                                : "rgba(147, 197, 253, 0.45)"
-                            ctx.setLineDash([3, 3])
-                            ctx.lineWidth = 1.2
-                            ctx.beginPath()
-                            ctx.moveTo(tx, padT)
-                            ctx.lineTo(tx, padT + plotH)
-                            ctx.stroke()
-                            ctx.restore()
-
-                            const sunLbl = arr[i].isSunrise
-                                ? ("☀ " + (arr[i].sunriseLabel || "Rise"))
-                                : ("☾ " + (arr[i].sunsetLabel || "Set"))
-                            ctx.fillStyle = arr[i].isSunrise ? "#fbbf24" : "#93c5fd"
-                            ctx.fillText(sunLbl, Math.max(padL + 26, Math.min(W - padR - 26, tx)), padT - 5)
-                        }
-                    }
-
-                    // 3. Plot horizontal gridlines + data
-                    if (root.activeTab === "temp") {
-                        let minT = 1e9
-                        let maxT = -1e9
+                    function paintTempTab(arr, n, slotW) {
+                        let minT = 1e9, maxT = -1e9
                         for (let i = 0; i < n; ++i) {
                             minT = Math.min(minT, arr[i].temp, arr[i].feelsLike)
                             maxT = Math.max(maxT, arr[i].temp, arr[i].feelsLike)
                         }
                         const pad = Math.max(2.0, (maxT - minT) * 0.22)
-                        minT -= pad
-                        maxT += pad
+                        minT -= pad; maxT += pad
                         const spanT = Math.max(1.0, maxT - minT)
 
-                        ctx.font = "11px system-ui, sans-serif"
-                        ctx.textAlign = "right"
-                        ctx.textBaseline = "middle"
-                        for (let g = 0; g <= 3; ++g) {
-                            const frac = g / 3
-                            const gy = padT + plotH * (1 - frac)
-                            ctx.strokeStyle = gridCol
-                            ctx.lineWidth = 1
-                            ctx.beginPath()
-                            ctx.moveTo(padL, gy)
-                            ctx.lineTo(W - padR, gy)
-                            ctx.stroke()
-                            ctx.fillStyle = mutedCol
-                            ctx.fillText(Math.round(minT + spanT * frac) + "°", padL - 6, gy)
-                        }
+                        drawHorizontalGrid(3, (frac) => Math.round(minT + spanT * frac) + "°")
 
-                        // Dashed Feels-Like line
                         ctx.save()
                         ctx.strokeStyle = root.isDark ? "rgba(125, 211, 252, 0.45)" : "rgba(2, 132, 199, 0.42)"
                         ctx.setLineDash([4, 4])
@@ -527,13 +491,9 @@ Rectangle {
                         ctx.stroke()
                         ctx.restore()
 
-                        // Smooth Temperature curve + gradient area fill
                         const pts = []
                         for (let i = 0; i < n; ++i) {
-                            pts.push({
-                                x: padL + i * slotW,
-                                y: padT + plotH * (1 - (arr[i].temp - minT) / spanT)
-                            })
+                            pts.push({ x: padL + i * slotW, y: padT + plotH * (1 - (arr[i].temp - minT) / spanT) })
                         }
 
                         const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH)
@@ -544,9 +504,7 @@ Rectangle {
                         ctx.moveTo(pts[0].x, padT + plotH)
                         ctx.lineTo(pts[0].x, pts[0].y)
                         for (let i = 0; i < pts.length - 1; ++i) {
-                            const mx = (pts[i].x + pts[i + 1].x) * 0.5
-                            const my = (pts[i].y + pts[i + 1].y) * 0.5
-                            ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my)
+                            ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) * 0.5, (pts[i].y + pts[i + 1].y) * 0.5)
                         }
                         ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y)
                         ctx.lineTo(pts[pts.length - 1].x, padT + plotH)
@@ -557,24 +515,22 @@ Rectangle {
                         ctx.beginPath()
                         ctx.moveTo(pts[0].x, pts[0].y)
                         for (let i = 0; i < pts.length - 1; ++i) {
-                            const mx = (pts[i].x + pts[i + 1].x) * 0.5
-                            const my = (pts[i].y + pts[i + 1].y) * 0.5
-                            ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my)
+                            ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) * 0.5, (pts[i].y + pts[i + 1].y) * 0.5)
                         }
                         ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y)
                         ctx.strokeStyle = "#f59e0b"
                         ctx.lineWidth = 2.6
                         ctx.stroke()
 
-                        // Temperature labels along curve + precip type markers near bottom
                         const lblStep = Math.max(1, Math.round(n / 8))
                         ctx.font = "600 11px system-ui, sans-serif"
                         ctx.textAlign = "center"
                         ctx.textBaseline = "bottom"
                         for (let i = 0; i < n; i += lblStep) {
-                            ctx.fillStyle = textCol
+                            ctx.fillStyle = palette.text
                             ctx.fillText(Math.round(arr[i].temp) + "°", pts[i].x, Math.max(padT + 14, pts[i].y - 7))
                         }
+
                         const miniBarW = Math.min(22, Math.max(4, slotW * 0.5))
                         for (let i = 0; i < n; ++i) {
                             if (arr[i].precipProb >= 25) {
@@ -588,12 +544,7 @@ Rectangle {
 
                         if (root.hoveredIndex >= 0 && root.hoveredIndex < n) {
                             const hp = pts[root.hoveredIndex]
-                            ctx.strokeStyle = root.isDark ? "rgba(255,255,255,0.42)" : "rgba(15,23,42,0.35)"
-                            ctx.lineWidth = 1
-                            ctx.beginPath()
-                            ctx.moveTo(hp.x, padT)
-                            ctx.lineTo(hp.x, padT + plotH)
-                            ctx.stroke()
+                            drawHoverHairline(hp.x)
                             ctx.beginPath()
                             ctx.arc(hp.x, hp.y, 4.5, 0, Math.PI * 2)
                             ctx.fillStyle = "#f59e0b"
@@ -602,23 +553,10 @@ Rectangle {
                             ctx.lineWidth = 1.8
                             ctx.stroke()
                         }
-                    } else if (root.activeTab === "precip") {
-                        ctx.font = "11px system-ui, sans-serif"
-                        ctx.textAlign = "right"
-                        ctx.textBaseline = "middle"
-                        for (let g = 0; g <= 4; ++g) {
-                            const pct = g * 25
-                            const gy = padT + plotH * (1 - pct / 100.0)
-                            ctx.strokeStyle = gridCol
-                            ctx.lineWidth = 1
-                            ctx.beginPath()
-                            ctx.moveTo(padL, gy)
-                            ctx.lineTo(W - padR, gy)
-                            ctx.stroke()
-                            ctx.fillStyle = mutedCol
-                            ctx.fillText(pct + "%", padL - 6, gy)
-                        }
+                    }
 
+                    function paintPrecipTab(arr, n, slotW) {
+                        drawHorizontalGrid(4, (_frac, g) => (g * 25) + "%")
                         const bw = Math.min(34, Math.max(4, slotW * 0.66))
                         const lblStep = Math.max(1, Math.round(n / 12))
                         ctx.textAlign = "center"
@@ -627,7 +565,6 @@ Rectangle {
                             const prob = Math.max(0, Math.min(100, arr[i].precipProb))
                             const bh = (prob / 100.0) * (plotH - 14)
                             const col = root.precipColor(arr[i].precipType)
-
                             if (bh > 1) {
                                 ctx.fillStyle = col
                                 ctx.globalAlpha = (i === root.hoveredIndex) ? 0.95 : 0.68
@@ -641,37 +578,17 @@ Rectangle {
                                 ctx.fillText(root.precipGlyph(arr[i].precipType) + prob + "%", px, padT + plotH - bh - 3)
                             }
                         }
-
                         if (root.hoveredIndex >= 0 && root.hoveredIndex < n) {
-                            const hx = padL + root.hoveredIndex * slotW
-                            ctx.strokeStyle = root.isDark ? "rgba(255,255,255,0.42)" : "rgba(15,23,42,0.35)"
-                            ctx.lineWidth = 1
-                            ctx.beginPath()
-                            ctx.moveTo(hx, padT)
-                            ctx.lineTo(hx, padT + plotH)
-                            ctx.stroke()
+                            drawHoverHairline(padL + root.hoveredIndex * slotW)
                         }
-                    } else if (root.activeTab === "wind") {
+                    }
+
+                    function paintWindTab(arr, n, slotW) {
                         let maxW = root.isImperial ? 20.0 : 30.0
                         for (let i = 0; i < n; ++i) {
                             maxW = Math.max(maxW, arr[i].windSpeed * 1.25, arr[i].windGust * 1.1)
                         }
-
-                        ctx.font = "11px system-ui, sans-serif"
-                        ctx.textAlign = "right"
-                        ctx.textBaseline = "middle"
-                        for (let g = 0; g <= 3; ++g) {
-                            const frac = g / 3
-                            const gy = padT + plotH * (1 - frac)
-                            ctx.strokeStyle = gridCol
-                            ctx.lineWidth = 1
-                            ctx.beginPath()
-                            ctx.moveTo(padL, gy)
-                            ctx.lineTo(W - padR, gy)
-                            ctx.stroke()
-                            ctx.fillStyle = mutedCol
-                            ctx.fillText(String(Math.round(maxW * frac)), padL - 6, gy)
-                        }
+                        drawHorizontalGrid(3, (frac) => String(Math.round(maxW * frac)))
 
                         const bw = Math.min(28, Math.max(4, slotW * 0.52))
                         const arrowStep = Math.max(1, Math.round(n / 12))
@@ -680,9 +597,8 @@ Rectangle {
                             const spd = arr[i].windSpeed
                             const bh = Math.max(2, (spd / maxW) * (plotH - 36))
                             const col = root.windColor(spd)
-
-                            // Gust tick line
                             const gh = Math.min(plotH - 28, (arr[i].windGust / maxW) * (plotH - 36))
+
                             if (gh > bh + 2) {
                                 ctx.strokeStyle = col
                                 ctx.globalAlpha = 0.45
@@ -694,13 +610,11 @@ Rectangle {
                                 ctx.globalAlpha = 1.0
                             }
 
-                            // Wind speed bar
                             ctx.fillStyle = col
                             ctx.globalAlpha = (i === root.hoveredIndex) ? 0.98 : 0.74
                             fillTopRounded(px - bw * 0.5, padT + plotH - bh, bw, bh, 4)
                             ctx.globalAlpha = 1.0
 
-                            // Directional arrow + speed readout (Google Weather wind gauge style)
                             if (i % arrowStep === 0 || i === root.hoveredIndex) {
                                 const ay = Math.max(padT + 14, padT + plotH - Math.max(bh, gh) - 18)
                                 const rad = ((arr[i].windDirDeg + 180) * Math.PI) / 180.0
@@ -710,46 +624,44 @@ Rectangle {
                                 ctx.strokeStyle = col
                                 ctx.fillStyle = col
                                 ctx.lineWidth = 1.8
-                                ctx.beginPath()
-                                ctx.moveTo(0, 6)
-                                ctx.lineTo(0, -6)
-                                ctx.stroke()
-                                ctx.beginPath()
-                                ctx.moveTo(0, -7)
-                                ctx.lineTo(-4, -1)
-                                ctx.lineTo(4, -1)
-                                ctx.closePath()
-                                ctx.fill()
+                                ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(0, -6); ctx.stroke()
+                                ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(-4, -1); ctx.lineTo(4, -1); ctx.closePath(); ctx.fill()
                                 ctx.restore()
 
                                 ctx.font = "600 10px system-ui, sans-serif"
                                 ctx.textAlign = "center"
                                 ctx.textBaseline = "top"
-                                ctx.fillStyle = textCol
+                                ctx.fillStyle = palette.text
                                 ctx.fillText(String(Math.round(spd)), px, ay + 8)
                             }
                         }
-
                         if (root.hoveredIndex >= 0 && root.hoveredIndex < n) {
-                            const hx = padL + root.hoveredIndex * slotW
-                            ctx.strokeStyle = root.isDark ? "rgba(255,255,255,0.42)" : "rgba(15,23,42,0.35)"
-                            ctx.lineWidth = 1
-                            ctx.beginPath()
-                            ctx.moveTo(hx, padT)
-                            ctx.lineTo(hx, padT + plotH)
-                            ctx.stroke()
+                            drawHoverHairline(padL + root.hoveredIndex * slotW)
                         }
                     }
 
-                    // 4. X-axis time labels
+                    if (root.activeTab === "models") {
+                        paintModelsTab()
+                        return
+                    }
+
+                    const arr = root.series
+                    const n = arr ? arr.length : 0
+                    if (n < 2) return
+                    const slotW = plotW / (n - 1)
+
+                    drawDayNightBackdrop(arr, n, slotW)
+                    if (root.activeTab === "temp") paintTempTab(arr, n, slotW)
+                    else if (root.activeTab === "precip") paintPrecipTab(arr, n, slotW)
+                    else if (root.activeTab === "wind") paintWindTab(arr, n, slotW)
+
                     ctx.font = "11px system-ui, sans-serif"
                     ctx.textAlign = "center"
                     ctx.textBaseline = "top"
-                    ctx.fillStyle = mutedCol
+                    ctx.fillStyle = palette.muted
                     const xStep = Math.max(1, Math.round(n / 8))
                     for (let i = 0; i < n; i += xStep) {
-                        const px = padL + i * slotW
-                        ctx.fillText(arr[i].timeLabel || "", px, H - padB + 10)
+                        ctx.fillText(arr[i].timeLabel || "", padL + i * slotW, H - padB + 10)
                     }
                 }
             }

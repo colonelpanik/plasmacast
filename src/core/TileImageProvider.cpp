@@ -1,4 +1,5 @@
 #include "TileImageProvider.h"
+#include "HttpUtils.h"
 #include "MapProjection.h"
 #include "TileCache.h"
 
@@ -161,11 +162,7 @@ public:
             return;
         }
 
-        QNetworkRequest req{parsedUrl};
-        req.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
+        QNetworkRequest req = HttpUtils::makeRequest(parsedUrl);
         req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
                          QNetworkRequest::PreferCache);
 

@@ -1,3 +1,4 @@
+#include "HttpUtils.h"
 #include "TileCache.h"
 #include "TileImageProvider.h"
 
@@ -62,12 +63,7 @@ public:
         }
 
         // 2. Cache miss -> fetch over network, validate image magic bytes, store with per-layer TTL
-        QNetworkRequest req{QUrl(targetUrl)};
-        req.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("PlasmaCast/1.0 (KDE Plasma 6)"));
-        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-        QNetworkReply *reply = m_nam->get(req);
+        QNetworkReply *reply = m_nam->get(PlasmaCast::HttpUtils::makeRequest(QUrl(targetUrl)));
         QPointer<QWebEngineUrlRequestJob> safeJob(job);
 
         connect(job, &QObject::destroyed, reply, [reply]() {

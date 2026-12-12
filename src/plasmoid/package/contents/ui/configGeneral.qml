@@ -17,6 +17,7 @@ KCM.SimpleKCM {
 
     WeatherController {
         id: controller
+        autoFetch: false
     }
 
     Kirigami.FormLayout {

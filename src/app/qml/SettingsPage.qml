@@ -112,25 +112,10 @@ Kirigami.ScrollablePage {
             onActivated: controller.settings.weatherProvider = currentValue
         }
 
-        QQC2.ComboBox {
+        RadarSourceCombo {
             Kirigami.FormData.label: "Default radar source:"
-            textRole: "label"
-            valueRole: "id"
-            model: [
-                { id: "auto", label: "Auto (Best Free for City, or API Key if set)" },
-                { id: "eumetsat_rain", label: "EUMETSAT Europe/Africa Rain (Free, 10m)" },
-                { id: "dwd_eu", label: "DWD Europe Radar (Free, 10m)" },
-                { id: "nexrad", label: "IEM / NOAA NEXRAD (US HD, Free, 5m)" },
-                { id: "geomet_ca", label: "MSC GeoMet Radar (Canada 1km, Free, 6m)" },
-                { id: "rainviewer", label: "RainViewer (Global Free, rate-limited)" },
-                { id: "owm", label: "OpenWeatherMap Weather Map Layers (API Key)" }
-            ]
-            currentIndex: {
-                const ids = ["auto", "eumetsat_rain", "dwd_eu", "nexrad", "geomet_ca", "rainviewer", "owm"]
-                const idx = ids.indexOf(controller.settings.radarSource)
-                return idx >= 0 ? idx : 0
-            }
-            onActivated: controller.settings.radarSource = currentValue
+            controller: root.controller
+            mode: "global"
         }
 
         QQC2.CheckBox {

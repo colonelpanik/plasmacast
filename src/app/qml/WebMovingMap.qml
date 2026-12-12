@@ -188,6 +188,16 @@ Item {
         })
     }
 
+    function pushCurrentFrame() {
+        mapBridge.radarFrameChanged(root.currentTileTpl(),
+                                    root.currentExtraTileTpls(),
+                                    root.currentTileMaxZoom(),
+                                    root.currentTileOpacity(),
+                                    root.currentTileAttribution(),
+                                    root.currentForecastKind(),
+                                    root.currentForecastOffsetMinutes())
+    }
+
     onVisibleChanged: pushVisualConfig()
     onLayerModeChanged: pushVisualConfig()
     onLayerKindChanged: pushVisualConfig()
@@ -195,28 +205,8 @@ Item {
     onOverlayOpacityChanged: pushVisualConfig()
     onAnimationFramesChanged: pushVisualConfig()
     onAnimationPlayingChanged: pushVisualConfig()
-    onOverlayTileUrlTemplateChanged: {
-        if (root.layerKind === "overlay") {
-            mapBridge.radarFrameChanged(root.overlayTileUrlTemplate,
-                                        root.overlayExtraTileUrlTemplates || [],
-                                        root.overlayMaxNativeZoom,
-                                        root.overlayOpacity,
-                                        root.overlayAttribution,
-                                        "",
-                                        0)
-        }
-    }
-    onOverlayExtraTileUrlTemplatesChanged: {
-        if (root.layerKind === "overlay") {
-            mapBridge.radarFrameChanged(root.overlayTileUrlTemplate,
-                                        root.overlayExtraTileUrlTemplates || [],
-                                        root.overlayMaxNativeZoom,
-                                        root.overlayOpacity,
-                                        root.overlayAttribution,
-                                        "",
-                                        0)
-        }
-    }
+    onOverlayTileUrlTemplateChanged: if (root.layerKind === "overlay") pushCurrentFrame()
+    onOverlayExtraTileUrlTemplatesChanged: if (root.layerKind === "overlay") pushCurrentFrame()
     onForecastFrameIndexChanged: mapBridge.forecastFrameChanged(forecastFrameIndex)
 
     Connections {
@@ -250,39 +240,9 @@ Item {
 
     Connections {
         target: root.controller ? root.controller.radarModel : null
-        function onCurrentFrameChanged() {
-            if (root.layerKind === "radar") {
-                mapBridge.radarFrameChanged(root.currentTileTpl(),
-                                            [],
-                                            root.currentTileMaxZoom(),
-                                            root.currentTileOpacity(),
-                                            root.currentTileAttribution(),
-                                            root.currentForecastKind(),
-                                            root.currentForecastOffsetMinutes())
-            }
-        }
-        function onOpacityChanged() {
-            if (root.layerKind === "radar") {
-                mapBridge.radarFrameChanged(root.currentTileTpl(),
-                                            [],
-                                            root.currentTileMaxZoom(),
-                                            root.currentTileOpacity(),
-                                            root.currentTileAttribution(),
-                                            root.currentForecastKind(),
-                                            root.currentForecastOffsetMinutes())
-            }
-        }
-        function onSourceChanged() {
-            if (root.layerKind === "radar") {
-                mapBridge.radarFrameChanged(root.currentTileTpl(),
-                                            [],
-                                            root.currentTileMaxZoom(),
-                                            root.currentTileOpacity(),
-                                            root.currentTileAttribution(),
-                                            root.currentForecastKind(),
-                                            root.currentForecastOffsetMinutes())
-            }
-        }
+        function onCurrentFrameChanged() { if (root.layerKind === "radar") root.pushCurrentFrame() }
+        function onOpacityChanged() { if (root.layerKind === "radar") root.pushCurrentFrame() }
+        function onSourceChanged() { if (root.layerKind === "radar") root.pushCurrentFrame() }
     }
 
     WebChannel {

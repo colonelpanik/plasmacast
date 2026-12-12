@@ -1,9 +1,9 @@
 #pragma once
 
+#include "MapLayerCatalog.h"
 #include "WeatherTypes.h"
 
 #include <QAbstractListModel>
-#include <QDateTime>
 #include <QPointer>
 #include <QTimer>
 #include <QVariantList>
@@ -15,18 +15,6 @@ class QNetworkReply;
 
 namespace PlasmaCast {
 
-struct RadarFrame {
-    QDateTime timestampUtc;
-    QString label;
-    QString tileUrlTemplate;
-    QStringList extraTileUrlTemplates;
-    int maxNativeZoom = 7;
-    QString source;
-    bool isForecast = false;
-    QString forecastKind; // "" (observed) | "model" (Tier 1 HRRR/DWD RV) | "advect" (Tier 2 optical-flow)
-    int forecastOffsetMinutes = 0;
-};
-
 class RadarTimelineModel : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
@@ -37,7 +25,6 @@ class RadarTimelineModel : public QAbstractListModel {
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
     Q_PROPERTY(QString activeSource READ activeSource WRITE setActiveSource NOTIFY sourceChanged)
-    Q_PROPERTY(QString owmLayer READ owmLayer WRITE setOwmLayer NOTIFY sourceChanged)
     Q_PROPERTY(double opacity READ opacity WRITE setOpacity NOTIFY opacityChanged)
     Q_PROPERTY(int playbackIntervalMs READ playbackIntervalMs WRITE setPlaybackIntervalMs NOTIFY playbackIntervalChanged)
     Q_PROPERTY(QString currentTileUrlTemplate READ currentTileUrlTemplate NOTIFY currentFrameChanged)
@@ -52,7 +39,6 @@ class RadarTimelineModel : public QAbstractListModel {
     Q_PROPERTY(QString attribution READ attribution NOTIFY attributionChanged)
     Q_PROPERTY(QVariantList framesAsVariant READ framesAsVariant NOTIFY framesChanged)
     Q_PROPERTY(bool rateLimited READ rateLimited NOTIFY rateLimitChanged)
-    Q_PROPERTY(int rateLimitSecondsRemaining READ rateLimitSecondsRemaining NOTIFY rateLimitChanged)
     Q_PROPERTY(QString rateLimitMessage READ rateLimitMessage NOTIFY rateLimitChanged)
 
 public:
@@ -87,7 +73,6 @@ public:
 
     QString owmLayer() const { return m_owmLayer; }
     void setOwmLayer(const QString &layer);
-
     void setOwmApiKey(const QString &apiKey);
 
     double opacity() const { return m_opacity; }
@@ -118,34 +103,6 @@ public:
     Q_INVOKABLE void stepBackward();
     Q_INVOKABLE void notifyRateLimited(int retryAfterSeconds = 60);
     Q_INVOKABLE void clearRateLimit();
-
-    static QVector<RadarFrame> parseRainViewerManifest(const QByteArray &data,
-                                                       QString *errorOut = nullptr,
-                                                       bool includeFuture = false);
-    static QVector<RadarFrame> buildIemNexradFrames(const QDateTime &nowUtc, bool includeFuture = false);
-    static QVector<RadarFrame> buildEumetsatRainFrames(const QDateTime &nowUtc, bool includeFuture = false);
-    static QVector<RadarFrame> buildEumetsatLightningFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildEumetsatIrSatelliteFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildEumetsatDustRgbFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildNasaAodDustFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildEumetsatStormCellsFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildEumetsatWildfiresFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildGoesSatelliteFrames(const QDateTime &nowUtc, bool west);
-    static QVector<RadarFrame> buildHimawariSatelliteFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildNoaaUsWarningsFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildWaqiAirQualityFrames(const QDateTime &nowUtc);
-    static QVector<RadarFrame> buildDwdEuropeFrames(const QDateTime &nowUtc, bool includeFuture = false);
-    static QVector<RadarFrame> buildGeoMetCanadaFrames(const QDateTime &nowUtc, bool includeFuture = false);
-    static void appendOpticalFlowForecastFrames(QVector<RadarFrame> &frames, int stepMinutes = 10, int count = 6);
-    static QVector<RadarFrame> buildGeoMetGdpsFrames(const QString &wmsLayer,
-                                                     const QDateTime &nowUtc,
-                                                     const QStringList &extraWmsLayers = {});
-    static QVector<RadarFrame> buildOwmLayerFrames(const QString &layer,
-                                                   const QString &apiKey,
-                                                   const QDateTime &nowUtc);
-
-    static QString detectBestFreeSource(const LocationInfo &location);
-    static QString sourceDisplayName(const QString &sourceId);
 
 Q_SIGNALS:
     void framesChanged();

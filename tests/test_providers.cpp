@@ -1,9 +1,12 @@
+#include "AlertService.h"
 #include "GeocodingService.h"
 #include "OpenMeteoProvider.h"
 #include "OpenWeatherMapProvider.h"
-#include "WeatherController.h"
+#include "SnapshotStore.h"
+#include "WeatherFormatter.h"
 #include "WeatherTypes.h"
 
+#include <QFile>
 #include <QtTest/QtTest>
 #include <cmath>
 
@@ -273,7 +276,7 @@ private Q_SLOTS:
             {"timezone":"America/New_York","current":{"temperature_2m":9.2,"relative_humidity_2m":55,"weather_code":0,"wind_speed_10m":12.0,"is_day":1}},
             {"timezone":"Europe/Helsinki","current":{"temperature_2m":-3.4,"relative_humidity_2m":88,"weather_code":71,"wind_speed_10m":18.5,"is_day":0}}
         ])JSON";
-        const auto multiRes = WeatherController::parseBatchedSummariesJson(multi, {ny, hel});
+        const auto multiRes = WeatherFormatter::parseBatchedSummariesJson(multi, {ny, hel});
         QCOMPARE(multiRes.size(), 2);
         QVERIFY(multiRes.value(QStringLiteral("ny")).valid);
         QCOMPARE(multiRes.value(QStringLiteral("ny")).temperatureC, 9.2);
@@ -284,7 +287,7 @@ private Q_SLOTS:
         const QByteArray single = R"JSON(
             {"timezone":"Europe/Helsinki","current":{"temperature_2m":-2.0,"relative_humidity_2m":80,"weather_code":3,"wind_speed_10m":10.0,"is_day":1}}
         )JSON";
-        const auto singleRes = WeatherController::parseBatchedSummariesJson(single, {hel});
+        const auto singleRes = WeatherFormatter::parseBatchedSummariesJson(single, {hel});
         QCOMPARE(singleRes.size(), 1);
         QCOMPARE(singleRes.value(QStringLiteral("hel")).temperatureC, -2.0);
     }
@@ -323,7 +326,7 @@ private Q_SLOTS:
                 }
             }]
         })JSON";
-        const QVariantList alerts = WeatherController::parseEcccAlertsJson(
+        const QVariantList alerts = AlertService::parseEcccAlertsJson(
             ecccSample, QStringLiteral("Toronto"), false);
         QCOMPARE(alerts.size(), 1);
         const QVariantMap a0 = alerts.first().toMap();
@@ -340,7 +343,7 @@ private Q_SLOTS:
                 "precipitation_gfs_seamless": [0.1, 0.4, 0.9]
             }
         })JSON";
-        const QVariantMap mc = WeatherController::parseModelComparisonJson(modelSample, false, false);
+        const QVariantMap mc = WeatherFormatter::parseModelComparisonJson(modelSample, false, false);
         QVERIFY(mc.value(QStringLiteral("valid")).toBool());
         const QVariantList models = mc.value(QStringLiteral("models")).toList();
         QCOMPARE(models.size(), 2);
@@ -374,6 +377,116 @@ private Q_SLOTS:
         QCOMPARE(cloudyAstro.value(QStringLiteral("stargazingRating")).toString(), QStringLiteral("Overcast"));
         QVERIFY(cloudyAstro.value(QStringLiteral("civilDawn")).toString().contains(QStringLiteral("AM")));
         QVERIFY(cloudyAstro.value(QStringLiteral("civilDusk")).toString().contains(QStringLiteral("PM")));
+    }
+
+    void testOpenMeteoAirQualityGridParsing()
+    {
+        // 1x2 grid: point 0 has birch=42.5 max, point 1 has grass=120.0 max
+        const QByteArray sample = R"JSON([
+            {"hourly":{"time":["2026-05-01T12:00"],"alder_pollen":[5.0],"birch_pollen":[42.5],"grass_pollen":[10.0],"mugwort_pollen":[0.0],"olive_pollen":[null],"ragweed_pollen":[2.0]}},
+            {"hourly":{"time":["2026-05-01T12:00"],"alder_pollen":[1.0],"birch_pollen":[12.0],"grass_pollen":[120.0],"mugwort_pollen":[3.0],"olive_pollen":[4.0],"ragweed_pollen":[0.0]}}
+        ])JSON";
+
+        QVariantMap grid;
+        QString err;
+        QVERIFY2(OpenMeteoProvider::parseAirQualityGridJson(sample, 50.0, 48.0, 4.0, 2.0, 1, 2, grid, err),
+                 qPrintable(err));
+        const QVariantList frames = grid.value(QStringLiteral("frames")).toList();
+        QCOMPARE(frames.size(), 1);
+        const QVariantList pollen = frames.first().toMap().value(QStringLiteral("pollen")).toList();
+        QCOMPARE(pollen.size(), 2);
+        QVERIFY(std::abs(pollen.at(0).toDouble() - 42.5) < 1e-4);
+        QVERIFY(std::abs(pollen.at(1).toDouble() - 120.0) < 1e-4);
+    }
+
+    void testNwsAlertsParsing()
+    {
+        const QByteArray sample = R"JSON({
+            "features": [{
+                "id": "urn:oid:2.49.0.1.840.0.test-nws-1",
+                "properties": {
+                    "event": "Severe Thunderstorm Warning",
+                    "severity": "Severe",
+                    "headline": "Severe Thunderstorm Warning issued for Manhattan",
+                    "description": "60 mph wind gusts and quarter size hail.",
+                    "instruction": "Move to an interior room.",
+                    "areaDesc": "New York County",
+                    "expires": "2026-12-10T20:00:00Z"
+                }
+            }]
+        })JSON";
+
+        const QVariantList alerts = AlertService::parseNwsAlertsJson(sample);
+        QCOMPARE(alerts.size(), 1);
+        const QVariantMap a0 = alerts.first().toMap();
+        QCOMPARE(a0.value(QStringLiteral("event")).toString(), QStringLiteral("Severe Thunderstorm Warning"));
+        QCOMPARE(a0.value(QStringLiteral("severity")).toString(), QStringLiteral("Severe"));
+        QCOMPARE(a0.value(QStringLiteral("area")).toString(), QStringLiteral("New York County"));
+        QCOMPARE(a0.value(QStringLiteral("source")).toString(), QStringLiteral("NOAA NWS"));
+    }
+
+    void testSnapshotStoreRoundTrip()
+    {
+        const QString locId = QStringLiteral("__plasmacast_unit_test_snapshot__");
+        QFile::remove(SnapshotStore::filePathForId(locId));
+
+        WeatherBundle bundle;
+        bundle.timezone = QStringLiteral("Europe/Paris");
+        bundle.current.valid = true;
+        bundle.current.temperatureC = 19.5;
+        bundle.current.humidity = 52;
+        bundle.current.wmoCode = 1;
+        bundle.current.conditionText = QStringLiteral("Mainly Clear");
+        bundle.current.iconName = QStringLiteral("weather-few-clouds");
+        bundle.current.isDay = true;
+        bundle.current.updatedAt = QDateTime(QDate(2026, 12, 12), QTime(10, 0), QTimeZone::utc());
+
+        QVariantMap alert;
+        alert[QStringLiteral("id")] = QStringLiteral("a1");
+        alert[QStringLiteral("event")] = QStringLiteral("Wind Advisory");
+        const QVariantList alerts = {alert};
+
+        SnapshotStore::save(locId, bundle, 38, 7.4, alerts);
+        const WeatherSnapshot loaded = SnapshotStore::load(locId);
+        QVERIFY(loaded.valid);
+        QCOMPARE(loaded.usAqi, 38);
+        QVERIFY(std::abs(loaded.pm25 - 7.4) < 1e-4);
+        QCOMPARE(loaded.bundle.current.temperatureC, 19.5);
+        QCOMPARE(loaded.alerts.size(), 1);
+
+        LocationInfo loc;
+        loc.id = locId;
+        loc.name = QStringLiteral("Test City");
+        const auto summaries = SnapshotStore::loadSavedCitySummaries({loc});
+        QVERIFY(summaries.contains(locId));
+        QCOMPARE(summaries.value(locId).temperatureC, 19.5);
+
+        QFile::remove(SnapshotStore::filePathForId(locId));
+    }
+
+    void testWeatherFormatterUnitsAndTrends()
+    {
+        QCOMPARE(WeatherFormatter::formatTemp(0.0, false), QStringLiteral("0°C"));
+        QCOMPARE(WeatherFormatter::formatTemp(0.0, true), QStringLiteral("32°F"));
+        QCOMPARE(WeatherFormatter::formatWind(10.0, false), QStringLiteral("10 km/h"));
+        QCOMPARE(WeatherFormatter::formatPressure(1013.2, false), QStringLiteral("1013 hPa"));
+        QVERIFY(WeatherFormatter::formatPressure(1013.2, true).contains(QStringLiteral("inHg")));
+        QCOMPARE(WeatherFormatter::formatPrecip(2.5, false), QStringLiteral("2.5 mm"));
+        QCOMPARE(WeatherFormatter::formatVisibility(12.0, false), QStringLiteral("12.0 km"));
+
+        CurrentWeather cur;
+        cur.valid = true;
+        cur.pressureHpa = 1012.0;
+        QVector<HourlyForecast> hourly(5);
+        hourly[0].pressureHpa = 1012.0;
+        hourly[3].pressureHpa = 1016.0;
+        QVERIFY(WeatherFormatter::pressureTrendLabel(cur, hourly, false).contains(QStringLiteral("Rising")));
+
+        hourly[3].pressureHpa = 1007.0;
+        QVERIFY(WeatherFormatter::pressureTrendLabel(cur, hourly, false).contains(QStringLiteral("Falling")));
+
+        hourly[3].pressureHpa = 1012.2;
+        QVERIFY(WeatherFormatter::pressureTrendLabel(cur, hourly, false).contains(QStringLiteral("Steady")));
     }
 };
 
