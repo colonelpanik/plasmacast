@@ -20,6 +20,11 @@
     [200, [220, 38, 38, 210]],
   ];
 
+  const COMPASS_DIRS = [
+    "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+    "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
+  ];
+
   function cubic1D(p0, p1, p2, p3, t) {
     const t2 = t * t;
     const t3 = t2 * t;
@@ -64,6 +69,38 @@
       rVals[j + 1] = cubic1D(at(r1 + j, c1 - 1), at(r1 + j, c1), at(r1 + j, c1 + 1), at(r1 + j, c1 + 2), tx);
     }
     return cubic1D(rVals[0], rVals[1], rVals[2], rVals[3], ty);
+  };
+
+  M.sampleHoverReadout = function (sx, sy) {
+    if (state.layerKind !== "weatherGrid" && state.layerKind !== "aqGrid") return null;
+    const activeGrid = state.layerKind === "aqGrid" ? state.aqGridData : state.gridData;
+    if (!activeGrid || !activeGrid.frames || activeGrid.frames.length === 0) return null;
+
+    const idx = Math.max(0, Math.min(activeGrid.frames.length - 1, state.forecastFrameIndex));
+    const frame = activeGrid.frames[idx];
+    const ll = M.screenToLatLon(sx, sy);
+
+    if (state.layerMode === "wind") {
+      const u = M.sampleGrid(activeGrid, frame.u, ll.lat, ll.lon);
+      const v = M.sampleGrid(activeGrid, frame.v, ll.lat, ll.lon);
+      if (u === null || v === null) return null;
+      const speedMs = Math.hypot(u, v);
+      const speedVal = state.isImperial ? Math.round(speedMs * 2.236936) : Math.round(speedMs * 3.6);
+      const unit = state.isImperial ? "mph" : "km/h";
+      // Meteorological "from" direction in degrees
+      const fromDeg = (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360;
+      const compass = COMPASS_DIRS[Math.round(fromDeg / 22.5) % 16];
+      return { x: sx, y: sy, text: speedVal + " " + unit + " " + compass };
+    }
+
+    if (state.layerMode === "pollen") {
+      const val = M.sampleGrid(activeGrid, frame.pollen, ll.lat, ll.lon);
+      if (val === null) return null;
+      const rounded = Math.max(0, Math.round(val));
+      const cat = rounded >= 150 ? "Very High" : (rounded >= 60 ? "High" : (rounded >= 15 ? "Moderate" : "Low"));
+      return { x: sx, y: sy, text: rounded + " grains/m³ • " + cat };
+    }
+    return null;
   };
 
   function lerpColor(stops, val) {
@@ -137,17 +174,18 @@
     heatCtx.restore();
   };
 
-  // Animated Wind Particle Engine
+  // Animated Wind Particle Engine (silky lifecycle-tapered, speed-weighted streamlines)
   const particles = [];
   function resetParticle(p) {
     p.x = Math.random() * state.width;
     p.y = Math.random() * state.height;
-    p.age = Math.floor(Math.random() * 80);
+    p.age = 0;
     p.maxAge = 65 + Math.floor(Math.random() * 65);
   }
   for (let i = 0; i < PARTICLE_COUNT; i++) {
     const p = { x: 0, y: 0, age: 0, maxAge: 90 };
     resetParticle(p);
+    p.age = Math.floor(Math.random() * p.maxAge);
     particles.push(p);
   }
 
@@ -162,18 +200,17 @@
 
     partCtx.save();
     partCtx.globalCompositeOperation = "destination-in";
-    partCtx.fillStyle = "rgba(0, 0, 0, 0.91)";
+    partCtx.fillStyle = "rgba(0, 0, 0, 0.92)";
     partCtx.fillRect(0, 0, state.width, state.height);
     partCtx.restore();
 
-    partCtx.lineWidth = 1.45;
     partCtx.lineCap = "round";
 
     const speedFactor = 0.24;
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       p.age++;
-      if (p.age > p.maxAge || p.x < 0 || p.x > state.width || p.y < 0 || p.y > state.height) {
+      if (p.age >= p.maxAge || p.x < 0 || p.x > state.width || p.y < 0 || p.y > state.height) {
         resetParticle(p);
         continue;
       }
@@ -190,13 +227,17 @@
       const nx = p.x + u * speedFactor;
       const ny = p.y - v * speedFactor;
 
-      let strokeColor = "rgba(125, 211, 252, 0.85)";
-      if (speed > 18) strokeColor = "rgba(244, 114, 182, 0.95)";
-      else if (speed > 12) strokeColor = "rgba(251, 146, 60, 0.92)";
-      else if (speed > 7) strokeColor = "rgba(250, 204, 21, 0.9)";
-      else if (speed > 3.5) strokeColor = "rgba(74, 222, 128, 0.88)";
+      // Smooth fade-in and fade-out across particle lifecycle
+      const lifeAlpha = Math.sin(Math.PI * (p.age / p.maxAge));
+      let rgb = "125, 211, 252";
+      let baseAlpha = 0.85;
+      if (speed > 18) { rgb = "244, 114, 182"; baseAlpha = 0.96; }
+      else if (speed > 12) { rgb = "251, 146, 60"; baseAlpha = 0.94; }
+      else if (speed > 7) { rgb = "250, 204, 21"; baseAlpha = 0.92; }
+      else if (speed > 3.5) { rgb = "74, 222, 128"; baseAlpha = 0.90; }
 
-      partCtx.strokeStyle = strokeColor;
+      partCtx.lineWidth = 1.05 + Math.min(1.05, speed / 18.0);
+      partCtx.strokeStyle = "rgba(" + rgb + ", " + (baseAlpha * lifeAlpha).toFixed(3) + ")";
       partCtx.beginPath();
       partCtx.moveTo(p.x, p.y);
       partCtx.lineTo(nx, ny);

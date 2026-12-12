@@ -28,6 +28,16 @@
   M.tileScratchCanvas = document.createElement("canvas");
   M.tileScratchCtx = M.tileScratchCanvas.getContext("2d");
 
+  // Offscreen canvases for smooth ~180ms frame playback crossfades
+  M.radarPrevCanvas = document.createElement("canvas");
+  M.radarPrevCtx = M.radarPrevCanvas.getContext("2d");
+  M.radarNextCanvas = document.createElement("canvas");
+  M.radarNextCtx = M.radarNextCanvas.getContext("2d");
+
+  const prefersReducedMotion = Boolean(
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+
   M.state = {
     width: window.innerWidth,
     height: window.innerHeight,
@@ -35,12 +45,18 @@
     centerLat: 40.71427,
     centerLon: -74.00597,
     zoom: 6.0,
+    targetZoom: 6.0,
+    zoomAnchor: null, // { lat, lon, sx, sy }
+    panVx: 0,
+    panVy: 0,
     minZoom: 2.0,
     maxZoom: 13.0,
     cityLat: 40.71427,
     cityLon: -74.00597,
     cityName: "New York",
     isDark: true,
+    isImperial: false,
+    reducedMotion: prefersReducedMotion,
     basemapTpl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
     basemapOverlayTpl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
     layerMode: "radar",
@@ -59,6 +75,9 @@
     radarAttr: "",
     radarForecastKind: "",
     radarForecastOffsetMinutes: 0,
+    fadeActive: false,
+    fadeStartMs: 0,
+    fadeDurationMs: 180,
     overlayOpacity: 0.76,
     forecastFrameIndex: 0,
     animFrames: [],
@@ -68,6 +87,7 @@
     gridData: null,
     aqGridData: null,
     inspectPin: null,
+    hoverReadout: null, // { x, y, text }
     savedCities: [],
     savedCityHitboxes: [],
     dirtyBase: true,
@@ -85,6 +105,7 @@
     M.state.dirtyRadar = true;
     M.state.dirtyHeat = true;
     M.state.dirtyHud = true;
+    M.state.fadeActive = false;
     M.partCtx.clearRect(0, 0, M.state.width, M.state.height);
   };
 })();

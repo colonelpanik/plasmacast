@@ -10,6 +10,7 @@
 #include <QBuffer>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QNetworkAccessManager>
@@ -193,6 +194,13 @@ int main(int argc, char *argv[])
 #ifdef PLASMACAST_INSTALL_QMLDIR
     engine.addImportPath(QStringLiteral(PLASMACAST_INSTALL_QMLDIR));
 #endif
+    // When launched directly from a build directory (e.g. build/bin/plasmacast),
+    // prefer the freshly built sibling ../qml directory over an older installed module.
+    const QString buildQmlDir = QDir::cleanPath(
+        QCoreApplication::applicationDirPath() + QStringLiteral("/../qml"));
+    if (QDir(buildQmlDir).exists()) {
+        engine.addImportPath(buildQmlDir);
+    }
     engine.addImageProvider(QStringLiteral("plasmacasttiles"), new PlasmaCast::TileImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("appNavBridge"), &navBridge);
 

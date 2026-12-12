@@ -371,7 +371,8 @@ private Q_SLOTS:
         const QDateTime tomSs(QDate(2026, 3, 22), QTime(18, 41));
 
         const QVariantMap clearAstro = WeatherUtils::computeAstronomyDetails(
-            45.0, sr, ss, tomSr, tomSs, 5, 0, 20.0, newMoonUtc, false);
+            45.0, sr, ss, tomSr, tomSs, 5, 0, 20.0, newMoonUtc, false,
+            QDateTime(QDate(2026, 3, 21), QTime(12, 35)));
         QVERIFY(clearAstro.value(QStringLiteral("valid")).toBool());
         QCOMPARE(clearAstro.value(QStringLiteral("daylightDuration")).toString(), QStringLiteral("12h 10m"));
         QCOMPARE(clearAstro.value(QStringLiteral("daylightDelta")).toString(), QStringLiteral("+3m tomorrow"));
@@ -379,12 +380,19 @@ private Q_SLOTS:
         QCOMPARE(clearAstro.value(QStringLiteral("stargazingRating")).toString(), QStringLiteral("Excellent"));
         QVERIFY(clearAstro.value(QStringLiteral("goldenHourAm")).toString().startsWith(QStringLiteral("06:30")));
         QVERIFY(clearAstro.value(QStringLiteral("goldenHourPm")).toString().endsWith(QStringLiteral("18:40")));
+        QVERIFY(clearAstro.value(QStringLiteral("moonPhaseFraction")).toDouble() >= 0.0);
+        QVERIFY(clearAstro.value(QStringLiteral("moonPhaseFraction")).toDouble() < 1.0);
+        QVERIFY(std::abs(clearAstro.value(QStringLiteral("daylightProgress")).toDouble() - 0.5) < 0.02);
+        QVERIFY(clearAstro.value(QStringLiteral("goldenHourFraction")).toDouble() >= 0.05);
+        QVERIFY(clearAstro.value(QStringLiteral("goldenHourFraction")).toDouble() <= 0.45);
 
-        // Overcast rainy night -> 1 star Overcast
+        // Overcast rainy night -> 1 star Overcast, daylightProgress == -1.0
         const QVariantMap cloudyAstro = WeatherUtils::computeAstronomyDetails(
-            45.0, sr, ss, tomSr, tomSs, 100, 80, 4.0, newMoonUtc, true);
+            45.0, sr, ss, tomSr, tomSs, 100, 80, 4.0, newMoonUtc, true,
+            QDateTime(QDate(2026, 3, 21), QTime(22, 0)));
         QCOMPARE(cloudyAstro.value(QStringLiteral("stargazingStars")).toInt(), 1);
         QCOMPARE(cloudyAstro.value(QStringLiteral("stargazingRating")).toString(), QStringLiteral("Overcast"));
+        QCOMPARE(cloudyAstro.value(QStringLiteral("daylightProgress")).toDouble(), -1.0);
         QVERIFY(cloudyAstro.value(QStringLiteral("civilDawn")).toString().contains(QStringLiteral("AM")));
         QVERIFY(cloudyAstro.value(QStringLiteral("civilDusk")).toString().contains(QStringLiteral("PM")));
     }

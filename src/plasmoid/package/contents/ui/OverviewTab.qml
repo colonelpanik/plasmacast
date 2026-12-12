@@ -26,12 +26,13 @@ Flickable {
             onOpenFullAppRequested: root.controller.openFullApp("dashboard")
         }
 
-        // Hero current weather card
-        Rectangle {
+        // Weather- & Time-Responsive Living Hero Card
+        HeroAtmosphericBackdrop {
             Layout.fillWidth: true
-            radius: ThemeTokens.radiusMd
-            color: Qt.alpha(Kirigami.Theme.highlightColor, 0.14)
-            border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.25)
+            compact: true
+            wmoCode: root.controller.currentWeather.wmoCode
+            isDay: root.controller.currentWeather.isDay
+            validWeather: root.controller.currentWeather.valid
             implicitHeight: heroRow.implicitHeight + Kirigami.Units.largeSpacing * 2
 
             RowLayout {
@@ -82,14 +83,24 @@ Flickable {
                         radius: 5
                         color: Qt.alpha(ThemeTokens.precipRain, 0.22)
                         border.color: Qt.alpha(ThemeTokens.precipRain, 0.45)
-                        implicitWidth: widgetPrecipLbl.implicitWidth + 12
-                        implicitHeight: widgetPrecipLbl.implicitHeight + 4
-                        PlasmaComponents.Label {
-                            id: widgetPrecipLbl
+                        implicitWidth: widgetPrecipRow.implicitWidth + 12
+                        implicitHeight: widgetPrecipRow.implicitHeight + 4
+                        RowLayout {
+                            id: widgetPrecipRow
                             anchors.centerIn: parent
-                            text: "💧 " + root.controller.nextPrecipSummary
-                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
-                            font.bold: true
+                            spacing: 4
+                            Kirigami.Icon {
+                                source: "qrc:/plasmacast/icons/glyph-drop.svg"
+                                isMask: true
+                                color: ThemeTokens.precipRain
+                                implicitWidth: 10
+                                implicitHeight: 10
+                            }
+                            PlasmaComponents.Label {
+                                text: root.controller.nextPrecipSummary
+                                font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                                font.bold: true
+                            }
                         }
                     }
                 }
@@ -105,30 +116,45 @@ Flickable {
 
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Wind"
-                iconName: "weather-windy"
+                iconName: "qrc:/plasmacast/icons/layer-wind.svg"
                 value: root.controller.formatWind(root.controller.currentWeather.windSpeedKmh)
                 subtitle: root.controller.formatWindDirection(root.controller.currentWeather.windDirectionDeg)
                     + " • Gusts " + root.controller.formatWind(root.controller.currentWeather.windGustsKmh)
+                trailingVisual: WindCompassMini {
+                    directionDeg: root.controller.currentWeather.windDirectionDeg
+                    implicitWidth: 28
+                    implicitHeight: 28
+                }
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Humidity"
-                iconName: "raindrop"
+                iconName: "qrc:/plasmacast/icons/layer-humidity.svg"
                 value: root.controller.currentWeather.humidity + "%"
                 subtitle: root.controller.dewPointComfortLabel
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Pressure"
-                iconName: "speedometer"
+                iconName: "qrc:/plasmacast/icons/layer-pressure.svg"
                 value: root.controller.formatPressure(root.controller.currentWeather.pressureHpa)
                 subtitle: root.controller.pressureTrendLabel
+                trailingVisual: BarometerArcMini {
+                    pressureHpa: root.controller.currentWeather.pressureHpa
+                    trendLabel: root.controller.pressureTrendLabel
+                    implicitWidth: 32
+                    implicitHeight: 22
+                }
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "UV & Sun"
-                iconName: "weather-clear"
+                iconName: "qrc:/plasmacast/icons/layer-uv.svg"
                 value: "UV " + root.controller.currentWeather.uvIndex.toFixed(1)
                 subtitle: root.controller.todaySunrise + " – " + root.controller.todaySunset
             }

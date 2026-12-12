@@ -163,7 +163,7 @@
     }, 200);
   };
 
-  M.drawSingleImageWmsLayer = function (ctx, tpl, view, opacity, clearFirst, onReady) {
+  M.drawSingleImageWmsLayer = function (ctx, tpl, view, opacity, clearFirst, onReady, blurPx) {
     if (!tpl || !view) {
       if (clearFirst && ctx) ctx.clearRect(0, 0, state.width, state.height);
       return true;
@@ -189,6 +189,9 @@
         ctx.save();
         ctx.globalAlpha = opacity;
         ctx.imageSmoothingEnabled = true;
+        if (blurPx && blurPx > 0) {
+          ctx.filter = "blur(" + blurPx + "px)";
+        }
         for (let wrap = -1; wrap <= 1; wrap++) {
           const dx = baseDx + wrap * scale;
           if (dx + dw >= -2 && dx <= state.width + 2) {
@@ -340,7 +343,7 @@
     progressTimer = setTimeout(updateFrameDownloadProgress, 90);
   };
 
-  M.drawTileLayer = function (ctx, tpl, maxNativeZoom, opacity, clearFirst, onTileLoaded, padTiles, isRadar) {
+  M.drawTileLayer = function (ctx, tpl, maxNativeZoom, opacity, clearFirst, onTileLoaded, padTiles, isRadar, blurPx) {
     if (!tpl) {
       if (clearFirst && ctx) ctx.clearRect(0, 0, state.width, state.height);
       return true;
@@ -457,6 +460,9 @@
         }
         ctx.save();
         ctx.globalAlpha = opacity;
+        if (blurPx && blurPx > 0) {
+          ctx.filter = "blur(" + (blurPx * state.dpr).toFixed(2) + "px)";
+        }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.drawImage(tileScratchCanvas, 0, 0);
         ctx.restore();
@@ -464,6 +470,9 @@
         ctx.save();
         ctx.globalAlpha = 1.0;
         ctx.imageSmoothingEnabled = true;
+        if (blurPx && blurPx > 0) {
+          ctx.filter = "blur(" + blurPx + "px)";
+        }
         for (let i = 0; i < drawList.length; i++) {
           const t = drawList[i];
           if (t.entry.loaded && t.entry.img.naturalWidth > 0) {

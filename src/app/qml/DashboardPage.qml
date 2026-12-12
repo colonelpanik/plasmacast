@@ -55,17 +55,13 @@ Kirigami.ScrollablePage {
             controller: root.controller
         }
 
-        // Hero Current Conditions Card
-        Rectangle {
+        // Weather- & Time-Responsive Living Hero Card
+        HeroAtmosphericBackdrop {
             Layout.fillWidth: true
-            radius: ThemeTokens.radiusHero
+            wmoCode: controller.currentWeather.wmoCode
+            isDay: controller.currentWeather.isDay
+            validWeather: controller.currentWeather.valid
             implicitHeight: heroLayout.implicitHeight + Kirigami.Units.largeSpacing * 3
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Qt.alpha(Kirigami.Theme.highlightColor, 0.24) }
-                GradientStop { position: 1.0; color: Qt.alpha(Kirigami.Theme.alternateBackgroundColor, 0.85) }
-            }
-            border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.32)
 
             RowLayout {
                 id: heroLayout
@@ -240,35 +236,66 @@ Kirigami.ScrollablePage {
 
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Wind"
-                iconName: "weather-windy"
+                iconName: "qrc:/plasmacast/icons/layer-wind.svg"
                 value: controller.formatWind(controller.currentWeather.windSpeedKmh)
                 subtitle: controller.formatWindDirection(controller.currentWeather.windDirectionDeg)
                     + " • Gusts " + controller.formatWind(controller.currentWeather.windGustsKmh)
+                trailingVisual: WindCompassMini {
+                    directionDeg: controller.currentWeather.windDirectionDeg
+                }
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Humidity"
-                iconName: "raindrop"
+                iconName: "qrc:/plasmacast/icons/layer-humidity.svg"
                 value: controller.currentWeather.humidity + "%"
                 subtitle: controller.dewPointComfortLabel
+                footerVisual: ScaleBarMini {
+                    fraction: Math.max(0, Math.min(1, controller.currentWeather.humidity / 100.0))
+                    stops: [
+                        { pos: 0.0, color: "#94a3b8" },
+                        { pos: 0.45, color: "#38bdf8" },
+                        { pos: 0.78, color: "#2dd4bf" },
+                        { pos: 1.0, color: "#6366f1" }
+                    ]
+                }
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Pressure"
-                iconName: "speedometer"
+                iconName: "qrc:/plasmacast/icons/layer-pressure.svg"
                 value: controller.formatPressure(controller.currentWeather.pressureHpa)
                 subtitle: controller.pressureTrendLabel
+                trailingVisual: BarometerArcMini {
+                    pressureHpa: controller.currentWeather.pressureHpa
+                    trendLabel: controller.pressureTrendLabel
+                }
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "UV Index"
-                iconName: "weather-clear"
+                iconName: "qrc:/plasmacast/icons/layer-uv.svg"
                 value: controller.currentWeather.uvIndex.toFixed(1)
                 subtitle: controller.currentWeather.uvIndex >= 6 ? "High" : (controller.currentWeather.uvIndex >= 3 ? "Moderate" : "Low")
+                footerVisual: ScaleBarMini {
+                    fraction: Math.max(0, Math.min(1, controller.currentWeather.uvIndex / 11.0))
+                    stops: [
+                        { pos: 0.0, color: "#22c55e" },
+                        { pos: 0.27, color: "#facc15" },
+                        { pos: 0.55, color: "#f97316" },
+                        { pos: 0.80, color: "#ef4444" },
+                        { pos: 1.0, color: "#a855f7" }
+                    ]
+                }
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Visibility"
                 iconName: "view-visible"
                 value: controller.formatVisibility(controller.currentWeather.visibilityKm)
@@ -276,23 +303,32 @@ Kirigami.ScrollablePage {
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Air Quality (US AQI)"
-                iconName: "weather-mist"
+                iconName: "qrc:/plasmacast/icons/layer-aqi.svg"
                 value: controller.currentUsAqi >= 0 ? String(controller.currentUsAqi) : "—"
                 subtitle: controller.currentUsAqi >= 0
-                    ? (controller.currentAqiCategory + " • Click for details")
+                    ? controller.currentAqiCategory
                     : "Open-Meteo CAMS"
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.aqiDetailsExpanded = !root.aqiDetailsExpanded
+                clickable: true
+                onClicked: root.aqiDetailsExpanded = !root.aqiDetailsExpanded
+                footerVisual: ScaleBarMini {
+                    valid: controller.currentUsAqi >= 0
+                    fraction: Math.max(0, Math.min(1, controller.currentUsAqi / 200.0))
+                    stops: [
+                        { pos: 0.0, color: "#22c55e" },
+                        { pos: 0.25, color: "#eab308" },
+                        { pos: 0.50, color: "#f97316" },
+                        { pos: 0.75, color: "#ef4444" },
+                        { pos: 1.0, color: "#9333ea" }
+                    ]
                 }
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Daylight"
-                iconName: "weather-clear"
+                iconName: "qrc:/plasmacast/icons/glyph-sun.svg"
                 value: controller.todaySunrise + " / " + controller.todaySunset
                 subtitle: {
                     const astro = controller.astronomyDetails
@@ -300,18 +336,25 @@ Kirigami.ScrollablePage {
                         ? (astro.daylightDuration + " • Golden hr")
                         : "Sunrise • Sunset"
                 }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.astronomyExpanded = !root.astronomyExpanded
+                clickable: true
+                onClicked: root.astronomyExpanded = !root.astronomyExpanded
+                footerVisual: SolarArcMini {
+                    progress: controller.astronomyDetails && typeof controller.astronomyDetails.daylightProgress === "number"
+                        ? controller.astronomyDetails.daylightProgress : -1.0
+                    goldenFraction: controller.astronomyDetails && typeof controller.astronomyDetails.goldenHourFraction === "number"
+                        ? controller.astronomyDetails.goldenHourFraction : 0.14
                 }
             }
             WeatherMetricTile {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "Moon & Stargazing"
-                iconName: "weather-clear-night"
+                iconName: "qrc:/plasmacast/icons/glyph-moon.svg"
                 value: {
+                    const astro = controller.astronomyDetails
+                    if (astro && astro.moonName) {
+                        return astro.moonName
+                    }
                     const s = controller.moonPhaseLabel || ""
                     const idx = s.indexOf(" (")
                     return idx > 0 ? s.slice(0, idx) : s
@@ -322,11 +365,11 @@ Kirigami.ScrollablePage {
                         ? astro.stargazingSummary
                         : "Lunar cycle"
                 }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.astronomyExpanded = !root.astronomyExpanded
+                clickable: true
+                onClicked: root.astronomyExpanded = !root.astronomyExpanded
+                trailingVisual: LunarDiscMini {
+                    phaseFraction: controller.astronomyDetails && typeof controller.astronomyDetails.moonPhaseFraction === "number"
+                        ? controller.astronomyDetails.moonPhaseFraction : 0.0
                 }
             }
         }
@@ -401,12 +444,23 @@ Kirigami.ScrollablePage {
                         text: temperatureDisplay + "°"
                         font.bold: true
                     }
-                    QQC2.Label {
+                    RowLayout {
                         Layout.alignment: Qt.AlignHCenter
-                        text: precipitationProb > 0 ? ("💧 " + precipitationProb + "%") : controller.formatWind(windSpeedKmh)
-                        font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
-                        opacity: precipitationProb > 0 ? 0.95 : 0.6
-                        color: precipitationProb > 0 ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                        spacing: 3
+                        Kirigami.Icon {
+                            visible: precipitationProb > 0
+                            source: "qrc:/plasmacast/icons/glyph-drop.svg"
+                            isMask: true
+                            color: Kirigami.Theme.highlightColor
+                            implicitWidth: 10
+                            implicitHeight: 10
+                        }
+                        QQC2.Label {
+                            text: precipitationProb > 0 ? (precipitationProb + "%") : controller.formatWind(windSpeedKmh)
+                            font.pointSize: Math.max(7, Kirigami.Theme.smallFont.pointSize - 1)
+                            opacity: precipitationProb > 0 ? 0.95 : 0.6
+                            color: precipitationProb > 0 ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                        }
                     }
                 }
             }

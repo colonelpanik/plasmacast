@@ -4,12 +4,17 @@
   const M = window.PlasmaCastMap;
   const { state, hudCtx } = M;
 
-  function drawCityBadge(x, y, name, tempShort, isActive) {
+  function drawCityBadge(x, y, name, tempShort, isActive, nowMs) {
     const label = tempShort ? (name + "  " + tempShort) : name;
     if (isActive) {
+      // Subtle pulsing outer halo around active city pin
+      const pulse = state.reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin((nowMs || 0) * 0.0022));
+      const haloR = 9.5 + pulse * 5.5;
+      const haloA = 0.34 - pulse * 0.20;
+
       hudCtx.beginPath();
-      hudCtx.arc(x, y, 11, 0, Math.PI * 2);
-      hudCtx.fillStyle = "rgba(61, 174, 233, 0.34)";
+      hudCtx.arc(x, y, haloR, 0, Math.PI * 2);
+      hudCtx.fillStyle = "rgba(61, 174, 233, " + haloA.toFixed(3) + ")";
       hudCtx.fill();
 
       hudCtx.beginPath();
@@ -40,16 +45,26 @@
     const rx = x + (isActive ? 14 : 10);
     const ry = y - boxH * 0.5;
 
+    // Soft drop shadow for legibility over bright radar / temperature / dust overlays
+    hudCtx.save();
+    hudCtx.shadowColor = "rgba(0, 0, 0, 0.44)";
+    hudCtx.shadowBlur = 8;
+    hudCtx.shadowOffsetX = 0;
+    hudCtx.shadowOffsetY = 2;
     hudCtx.fillStyle = isActive
-      ? (state.isDark ? "rgba(18, 22, 31, 0.88)" : "rgba(255, 255, 255, 0.92)")
-      : (state.isDark ? "rgba(18, 24, 34, 0.78)" : "rgba(255, 255, 255, 0.84)");
+      ? (state.isDark ? "rgba(18, 22, 31, 0.90)" : "rgba(255, 255, 255, 0.94)")
+      : (state.isDark ? "rgba(18, 24, 34, 0.80)" : "rgba(255, 255, 255, 0.88)");
     hudCtx.beginPath();
     hudCtx.roundRect(rx, ry, boxW, boxH, 6);
     hudCtx.fill();
+    hudCtx.restore();
+
     hudCtx.strokeStyle = isActive
       ? (state.isDark ? "rgba(61, 174, 233, 0.55)" : "rgba(61, 174, 233, 0.65)")
-      : (state.isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)");
+      : (state.isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.16)");
     hudCtx.lineWidth = 1;
+    hudCtx.beginPath();
+    hudCtx.roundRect(rx, ry, boxW, boxH, 6);
     hudCtx.stroke();
 
     hudCtx.fillStyle = state.isDark ? "#f3f4f6" : "#111827";
@@ -65,6 +80,39 @@
     return { x: rx, y: ry, w: boxW, h: boxH, cx: x, cy: y };
   }
 
+  function drawHoverReadoutPill(readout) {
+    if (!readout || !readout.text) return;
+    hudCtx.font = "600 11.5px system-ui, sans-serif";
+    const textW = hudCtx.measureText(readout.text).width;
+    const padX = 14;
+    const boxW = textW + padX;
+    const boxH = 24;
+
+    let bx = readout.x + 14;
+    let by = readout.y - boxH - 10;
+    if (bx + boxW > state.width - 12) bx = readout.x - boxW - 14;
+    if (by < 56) by = readout.y + 16;
+
+    hudCtx.save();
+    hudCtx.shadowColor = "rgba(0, 0, 0, 0.4)";
+    hudCtx.shadowBlur = 10;
+    hudCtx.shadowOffsetY = 2;
+    hudCtx.fillStyle = state.isDark ? "rgba(15, 20, 30, 0.90)" : "rgba(255, 255, 255, 0.94)";
+    hudCtx.beginPath();
+    hudCtx.roundRect(bx, by, boxW, boxH, 7);
+    hudCtx.fill();
+    hudCtx.restore();
+
+    hudCtx.strokeStyle = state.isDark ? "rgba(125, 211, 252, 0.45)" : "rgba(14, 116, 144, 0.35)";
+    hudCtx.lineWidth = 1;
+    hudCtx.beginPath();
+    hudCtx.roundRect(bx, by, boxW, boxH, 7);
+    hudCtx.stroke();
+
+    hudCtx.fillStyle = state.isDark ? "#f8fafc" : "#0f172a";
+    hudCtx.fillText(readout.text, bx + padX * 0.5, by + 16);
+  }
+
   M.findHitSavedCity = function (mx, my) {
     for (let i = state.savedCityHitboxes.length - 1; i >= 0; i--) {
       const h = state.savedCityHitboxes[i];
@@ -74,7 +122,7 @@
     return null;
   };
 
-  M.drawHudLayer = function () {
+  M.drawHudLayer = function (nowMs) {
     hudCtx.clearRect(0, 0, state.width, state.height);
     state.savedCityHitboxes = [];
 
@@ -89,7 +137,7 @@
       }
       const sp = M.latLonToScreen(p.lat, p.lon);
       if (sp.x < -120 || sp.x > state.width + 120 || sp.y < -40 || sp.y > state.height + 40) continue;
-      const box = drawCityBadge(sp.x, sp.y, p.name || "", p.tempShort || "", false);
+      const box = drawCityBadge(sp.x, sp.y, p.name || "", p.tempShort || "", false, nowMs);
       if (box) {
         box.index = p.index;
         state.savedCityHitboxes.push(box);
@@ -98,7 +146,7 @@
 
     const pos = M.latLonToScreen(state.cityLat, state.cityLon);
     if (pos.x >= -40 && pos.x <= state.width + 40 && pos.y >= -40 && pos.y <= state.height + 40) {
-      drawCityBadge(pos.x, pos.y, state.cityName || "", activeTempShort, true);
+      drawCityBadge(pos.x, pos.y, state.cityName || "", activeTempShort, true, nowMs);
     }
 
     if (state.inspectPin) {
@@ -124,6 +172,10 @@
         hudCtx.fillStyle = "#ffffff";
         hudCtx.fill();
       }
+    }
+
+    if (state.hoverReadout) {
+      drawHoverReadoutPill(state.hoverReadout);
     }
   };
 })();

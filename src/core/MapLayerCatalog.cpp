@@ -566,10 +566,13 @@ QVariantList MapLayerCatalog::availableMapLayers(const LocationInfo &location)
                         const QString &icon,
                         const QString &kind,
                         bool requiresWeb) {
+        QString slug = id;
+        slug.replace(QLatin1Char('_'), QLatin1Char('-'));
         return QVariantMap{
             {QStringLiteral("id"), id},
             {QStringLiteral("label"), label},
             {QStringLiteral("icon"), icon},
+            {QStringLiteral("iconSource"), QStringLiteral("qrc:/plasmacast/icons/layer-%1.svg").arg(slug)},
             {QStringLiteral("kind"), kind},
             {QStringLiteral("requiresWeb"), requiresWeb},
         };

@@ -29,6 +29,8 @@ SurfaceCard {
                 required property string shortDate
                 required property string iconName
                 required property string conditionText
+                required property double tempMinC
+                required property double tempMaxC
                 required property int tempMinDisplay
                 required property int tempMaxDisplay
                 required property int precipitationProb
@@ -41,12 +43,24 @@ SurfaceCard {
                 readonly property bool expanded: root.expandedDayIndex === index
 
                 Layout.fillWidth: true
-                implicitHeight: dayRowCol.implicitHeight + 12
+                clip: true
+                implicitHeight: headerRow.implicitHeight
+                    + (dayRow.expanded ? (detailBox.implicitHeight + 12) : 0)
+                    + 12
                 radius: 8
                 color: expanded
                     ? Qt.alpha(Kirigami.Theme.highlightColor, 0.14)
                     : (index % 2 === 0 ? Qt.alpha(Kirigami.Theme.backgroundColor, 0.45) : "transparent")
                 border.color: expanded ? Qt.alpha(Kirigami.Theme.highlightColor, 0.35) : "transparent"
+
+                Behavior on implicitHeight {
+                    NumberAnimation {
+                        duration: ThemeTokens.animDuration(220)
+                        easing.type: Easing.OutCubic
+                    }
+                }
+                Behavior on color { ColorAnimation { duration: ThemeTokens.animDuration(160) } }
+                Behavior on border.color { ColorAnimation { duration: ThemeTokens.animDuration(160) } }
 
                 MouseArea {
                     anchors.fill: parent
@@ -58,12 +72,14 @@ SurfaceCard {
                     id: dayRowCol
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: 6
                     anchors.leftMargin: 10
                     anchors.rightMargin: 10
                     spacing: 8
 
                     RowLayout {
+                        id: headerRow
                         Layout.fillWidth: true
                         Layout.preferredHeight: 36
                         spacing: 12
@@ -96,11 +112,22 @@ SurfaceCard {
                             opacity: 0.8
                         }
 
-                        QQC2.Label {
-                            Layout.preferredWidth: 46
-                            text: precipitationProb > 0 ? ("💧 " + precipitationProb + "%") : ""
-                            font.pointSize: Kirigami.Theme.smallFont.pointSize
-                            color: Kirigami.Theme.highlightColor
+                        RowLayout {
+                            Layout.preferredWidth: 48
+                            spacing: 3
+                            Kirigami.Icon {
+                                visible: precipitationProb > 0
+                                source: "qrc:/plasmacast/icons/glyph-drop.svg"
+                                isMask: true
+                                color: Kirigami.Theme.highlightColor
+                                implicitWidth: 11
+                                implicitHeight: 11
+                            }
+                            QQC2.Label {
+                                text: precipitationProb > 0 ? (precipitationProb + "%") : ""
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                color: Kirigami.Theme.highlightColor
+                            }
                         }
 
                         QQC2.Label {
@@ -131,8 +158,9 @@ SurfaceCard {
                                 radius: 4
                                 gradient: Gradient {
                                     orientation: Gradient.Horizontal
-                                    GradientStop { position: 0.0; color: ThemeTokens.precipRain }
-                                    GradientStop { position: 1.0; color: ThemeTokens.pinInspect }
+                                    GradientStop { position: 0.0; color: ThemeTokens.tempColor(dayRow.tempMinC) }
+                                    GradientStop { position: 0.5; color: ThemeTokens.tempColor((dayRow.tempMinC + dayRow.tempMaxC) * 0.5) }
+                                    GradientStop { position: 1.0; color: ThemeTokens.tempColor(dayRow.tempMaxC) }
                                 }
                             }
                         }
@@ -145,20 +173,32 @@ SurfaceCard {
                         }
 
                         Kirigami.Icon {
-                            source: dayRow.expanded ? "arrow-up" : "arrow-down"
+                            source: "arrow-down"
                             implicitWidth: 14
                             implicitHeight: 14
                             opacity: 0.55
+                            rotation: dayRow.expanded ? 180 : 0
+                            Behavior on rotation {
+                                NumberAnimation {
+                                    duration: ThemeTokens.animDuration(200)
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
                         }
                     }
 
                     Rectangle {
-                        visible: dayRow.expanded
+                        id: detailBox
+                        visible: dayRow.expanded || opacity > 0.01
+                        opacity: dayRow.expanded ? 1.0 : 0.0
                         Layout.fillWidth: true
                         Layout.bottomMargin: 4
                         radius: ThemeTokens.radiusSm
                         color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.55)
                         implicitHeight: detailGrid.implicitHeight + 12
+                        Behavior on opacity {
+                            NumberAnimation { duration: ThemeTokens.animDuration(180) }
+                        }
 
                         GridLayout {
                             id: detailGrid

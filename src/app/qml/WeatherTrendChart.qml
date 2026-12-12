@@ -41,13 +41,6 @@ Rectangle {
         return "#38bdf8"
     }
 
-    function precipGlyph(ptype) {
-        if (ptype === "snow") return "❄"
-        if (ptype === "sleet") return "🌨"
-        if (ptype === "storm") return "⚡"
-        return "💧"
-    }
-
     function windColor(speedVal) {
         // Normalize to km/h thresholds
         const kmh = isImperial ? (speedVal * 1.60934) : speedVal
@@ -211,14 +204,14 @@ Rectangle {
                     const tUnit = root.isImperial ? "°F" : "°C"
                     const wUnit = root.isImperial ? " mph" : " km/h"
                     const pUnit = root.isImperial ? " in" : " mm"
-                    const dayStr = pt.isDay ? "☀ Day" : "☾ Night"
+                    const dayStr = pt.isDay ? "Day" : "Night"
                     const prefix = root.hoveredIndex >= 0 ? pt.fullTimeLabel : ("Hover curve to inspect  •  " + pt.fullTimeLabel)
 
                     if (root.activeTab === "precip") {
                         const kind = pt.precipType === "snow" ? "Snow"
                             : (pt.precipType === "sleet" ? "Sleet"
                                : (pt.precipType === "storm" ? "Storm" : "Rain"))
-                        return prefix + "  •  " + root.precipGlyph(pt.precipType) + " " + kind + " "
+                        return prefix + "  •  " + kind + " "
                             + pt.precipProb + "% (" + pt.precipAmount.toFixed(root.isImperial ? 2 : 1) + pUnit + ")"
                             + "  •  " + Math.round(pt.temp) + tUnit
                     }
@@ -231,7 +224,7 @@ Rectangle {
                         + " (Feels " + Math.round(pt.feelsLike) + tUnit + ")"
                         + "  •  " + dayStr
                     if (pt.precipProb > 0) {
-                        s += "  •  " + root.precipGlyph(pt.precipType) + " " + pt.precipProb + "%"
+                        s += "  •  Precip " + pt.precipProb + "%"
                     }
                     s += "  •  " + Math.round(pt.windSpeed) + wUnit + " " + pt.windCompass
                     return s
@@ -348,6 +341,83 @@ Rectangle {
                         ctx.stroke()
                     }
 
+                    function drawMiniSun(cx, cy, color) {
+                        ctx.save()
+                        ctx.fillStyle = color
+                        ctx.strokeStyle = color
+                        ctx.lineWidth = 1.1
+                        ctx.beginPath()
+                        ctx.arc(cx, cy, 2.3, 0, Math.PI * 2)
+                        ctx.fill()
+                        for (let r = 0; r < 8; ++r) {
+                            const a = (r * Math.PI) / 4
+                            ctx.beginPath()
+                            ctx.moveTo(cx + Math.cos(a) * 3.4, cy + Math.sin(a) * 3.4)
+                            ctx.lineTo(cx + Math.cos(a) * 4.8, cy + Math.sin(a) * 4.8)
+                            ctx.stroke()
+                        }
+                        ctx.restore()
+                    }
+
+                    function drawMiniMoon(cx, cy, color) {
+                        ctx.save()
+                        ctx.fillStyle = color
+                        ctx.beginPath()
+                        ctx.arc(cx, cy, 3.8, 0.35 * Math.PI, 1.65 * Math.PI, false)
+                        ctx.arc(cx + 1.9, cy - 0.6, 3.1, 1.48 * Math.PI, 0.52 * Math.PI, true)
+                        ctx.closePath()
+                        ctx.fill()
+                        ctx.restore()
+                    }
+
+                    function drawHoverCallout(hx, anchorY, line1, line2, accentColor) {
+                        ctx.save()
+                        ctx.font = "600 11px system-ui, sans-serif"
+                        const w1 = ctx.measureText(line1).width
+                        ctx.font = "500 10px system-ui, sans-serif"
+                        const w2 = line2 ? ctx.measureText(line2).width : 0
+                        const padX = 9
+                        const boxW = Math.max(w1, w2) + padX * 2
+                        const boxH = line2 ? 34 : 22
+
+                        let bx = hx + 10
+                        if (bx + boxW > W - padR) bx = hx - boxW - 10
+                        bx = Math.max(padL + 2, Math.min(W - padR - boxW - 2, bx))
+
+                        let by = anchorY - boxH * 0.5
+                        by = Math.max(padT + 4, Math.min(padT + plotH - boxH - 4, by))
+
+                        ctx.fillStyle = root.isDark ? "rgba(15, 20, 30, 0.92)" : "rgba(255, 255, 255, 0.95)"
+                        ctx.strokeStyle = accentColor || palette.hairline
+                        ctx.lineWidth = 1.1
+                        const r = 6
+                        ctx.beginPath()
+                        ctx.moveTo(bx + r, by)
+                        ctx.lineTo(bx + boxW - r, by)
+                        ctx.quadraticCurveTo(bx + boxW, by, bx + boxW, by + r)
+                        ctx.lineTo(bx + boxW, by + boxH - r)
+                        ctx.quadraticCurveTo(bx + boxW, by + boxH, bx + boxW - r, by + boxH)
+                        ctx.lineTo(bx + r, by + boxH)
+                        ctx.quadraticCurveTo(bx, by + boxH, bx, by + boxH - r)
+                        ctx.lineTo(bx, by + r)
+                        ctx.quadraticCurveTo(bx, by, bx + r, by)
+                        ctx.closePath()
+                        ctx.fill()
+                        ctx.stroke()
+
+                        ctx.textAlign = "left"
+                        ctx.textBaseline = "top"
+                        ctx.font = "600 11px system-ui, sans-serif"
+                        ctx.fillStyle = palette.text
+                        ctx.fillText(line1, bx + padX, by + 4)
+                        if (line2) {
+                            ctx.font = "500 10px system-ui, sans-serif"
+                            ctx.fillStyle = palette.muted
+                            ctx.fillText(line2, bx + padX, by + 18)
+                        }
+                        ctx.restore()
+                    }
+
                     function drawDayNightBackdrop(arr, n, slotW) {
                         for (let i = 0; i < n; ++i) {
                             const x0 = padL + Math.max(0, (i - 0.5) * slotW)
@@ -358,7 +428,7 @@ Rectangle {
                             ctx.fillRect(x0, padT, x1 - x0, plotH)
                         }
                         ctx.font = "600 10px system-ui, sans-serif"
-                        ctx.textAlign = "center"
+                        ctx.textAlign = "left"
                         ctx.textBaseline = "bottom"
                         for (let i = 1; i < n; ++i) {
                             if (arr[i].isSunrise || arr[i].isSunset) {
@@ -373,11 +443,20 @@ Rectangle {
                                 ctx.stroke()
                                 ctx.restore()
 
-                                const sunLbl = arr[i].isSunrise
-                                    ? ("☀ " + (arr[i].sunriseLabel || "Rise"))
-                                    : ("☾ " + (arr[i].sunsetLabel || "Set"))
-                                ctx.fillStyle = arr[i].isSunrise ? "#fbbf24" : "#93c5fd"
-                                ctx.fillText(sunLbl, Math.max(padL + 32, Math.min(W - padR - 32, tx)), padT - 5)
+                                const timeLbl = arr[i].isSunrise
+                                    ? (arr[i].sunriseLabel || "Rise")
+                                    : (arr[i].sunsetLabel || "Set")
+                                const accent = arr[i].isSunrise ? "#fbbf24" : "#93c5fd"
+                                const tw = ctx.measureText(timeLbl).width
+                                const totalW = 12 + tw
+                                const startX = Math.max(padL + 4, Math.min(W - padR - totalW - 2, tx - totalW * 0.5))
+                                if (arr[i].isSunrise) {
+                                    drawMiniSun(startX + 4.5, padT - 10, accent)
+                                } else {
+                                    drawMiniMoon(startX + 4.5, padT - 10, accent)
+                                }
+                                ctx.fillStyle = accent
+                                ctx.fillText(timeLbl, startX + 12, padT - 5)
                             }
                         }
                     }
@@ -447,6 +526,11 @@ Rectangle {
                         if (root.hoveredIndex >= 0 && root.hoveredIndex < n) {
                             const hx = padL + (root.hoveredIndex / (n - 1)) * plotW
                             drawHoverHairline(hx)
+                            let firstY = padT + plotH * 0.5
+                            let summary = []
+                            const unit = root.modelMetric === "temp"
+                                ? (root.isImperial ? "°F" : "°C")
+                                : (root.isImperial ? " in" : " mm")
                             for (let m = 0; m < mc.models.length; ++m) {
                                 const mod = mc.models[m]
                                 const vals = root.modelMetric === "temp" ? mod.temps : mod.precips
@@ -454,6 +538,8 @@ Rectangle {
                                 const v = vals[root.hoveredIndex]
                                 if (v === null || v === undefined || !isFinite(v)) continue
                                 const hy = padT + plotH * (1 - (v - minV) / spanV)
+                                if (summary.length === 0) firstY = hy
+                                if (summary.length < 3) summary.push(mod.name + " " + v + unit)
                                 ctx.beginPath()
                                 ctx.arc(hx, hy, 3.8, 0, Math.PI * 2)
                                 ctx.fillStyle = mod.color || "#38bdf8"
@@ -462,6 +548,8 @@ Rectangle {
                                 ctx.lineWidth = 1.2
                                 ctx.stroke()
                             }
+                            const timeLbl = (mc.labels && root.hoveredIndex < mc.labels.length) ? mc.labels[root.hoveredIndex] : ""
+                            drawHoverCallout(hx, firstY, timeLbl, summary.join(" · "), "#38bdf8")
                         }
                     }
 
@@ -477,17 +565,26 @@ Rectangle {
 
                         drawHorizontalGrid(3, (frac) => Math.round(minT + spanT * frac) + "°")
 
-                        ctx.save()
-                        ctx.strokeStyle = root.isDark ? "rgba(125, 211, 252, 0.45)" : "rgba(2, 132, 199, 0.42)"
-                        ctx.setLineDash([4, 4])
-                        ctx.lineWidth = 1.5
-                        ctx.beginPath()
+                        const feelsPts = []
                         for (let i = 0; i < n; ++i) {
-                            const px = padL + i * slotW
-                            const py = padT + plotH * (1 - (arr[i].feelsLike - minT) / spanT)
-                            if (i === 0) ctx.moveTo(px, py)
-                            else ctx.lineTo(px, py)
+                            feelsPts.push({ x: padL + i * slotW, y: padT + plotH * (1 - (arr[i].feelsLike - minT) / spanT) })
                         }
+
+                        ctx.save()
+                        ctx.strokeStyle = root.isDark ? "rgba(125, 211, 252, 0.48)" : "rgba(2, 132, 199, 0.45)"
+                        ctx.setLineDash([4, 4])
+                        ctx.lineWidth = 1.6
+                        ctx.beginPath()
+                        ctx.moveTo(feelsPts[0].x, feelsPts[0].y)
+                        for (let i = 0; i < feelsPts.length - 1; ++i) {
+                            ctx.quadraticCurveTo(
+                                feelsPts[i].x,
+                                feelsPts[i].y,
+                                (feelsPts[i].x + feelsPts[i + 1].x) * 0.5,
+                                (feelsPts[i].y + feelsPts[i + 1].y) * 0.5
+                            )
+                        }
+                        ctx.lineTo(feelsPts[feelsPts.length - 1].x, feelsPts[feelsPts.length - 1].y)
                         ctx.stroke()
                         ctx.restore()
 
@@ -544,6 +641,8 @@ Rectangle {
 
                         if (root.hoveredIndex >= 0 && root.hoveredIndex < n) {
                             const hp = pts[root.hoveredIndex]
+                            const hpt = arr[root.hoveredIndex]
+                            const tUnit = root.isImperial ? "°F" : "°C"
                             drawHoverHairline(hp.x)
                             ctx.beginPath()
                             ctx.arc(hp.x, hp.y, 4.5, 0, Math.PI * 2)
@@ -552,6 +651,14 @@ Rectangle {
                             ctx.strokeStyle = "#ffffff"
                             ctx.lineWidth = 1.8
                             ctx.stroke()
+
+                            drawHoverCallout(
+                                hp.x,
+                                hp.y,
+                                hpt.timeLabel + " • " + Math.round(hpt.temp) + tUnit,
+                                "Feels " + Math.round(hpt.feelsLike) + tUnit + (hpt.precipProb > 0 ? (" · " + hpt.precipProb + "%") : ""),
+                                "rgba(245, 158, 11, 0.7)"
+                            )
                         }
                     }
 
@@ -575,11 +682,22 @@ Rectangle {
                                 ctx.font = "600 10px system-ui, sans-serif"
                                 ctx.textBaseline = "bottom"
                                 ctx.fillStyle = col
-                                ctx.fillText(root.precipGlyph(arr[i].precipType) + prob + "%", px, padT + plotH - bh - 3)
+                                ctx.fillText(prob + "%", px, padT + plotH - bh - 3)
                             }
                         }
                         if (root.hoveredIndex >= 0 && root.hoveredIndex < n) {
-                            drawHoverHairline(padL + root.hoveredIndex * slotW)
+                            const hpt = arr[root.hoveredIndex]
+                            const hx = padL + root.hoveredIndex * slotW
+                            const hy = padT + plotH - (Math.max(0, Math.min(100, hpt.precipProb)) / 100.0) * (plotH - 14)
+                            const pUnit = root.isImperial ? " in" : " mm"
+                            drawHoverHairline(hx)
+                            drawHoverCallout(
+                                hx,
+                                hy,
+                                hpt.timeLabel + " • " + hpt.precipProb + "%",
+                                hpt.precipAmount.toFixed(root.isImperial ? 2 : 1) + pUnit,
+                                root.precipColor(hpt.precipType)
+                            )
                         }
                     }
 
@@ -636,7 +754,18 @@ Rectangle {
                             }
                         }
                         if (root.hoveredIndex >= 0 && root.hoveredIndex < n) {
-                            drawHoverHairline(padL + root.hoveredIndex * slotW)
+                            const hpt = arr[root.hoveredIndex]
+                            const hx = padL + root.hoveredIndex * slotW
+                            const hy = padT + plotH - Math.max(2, (hpt.windSpeed / maxW) * (plotH - 36))
+                            const wUnit = root.isImperial ? " mph" : " km/h"
+                            drawHoverHairline(hx)
+                            drawHoverCallout(
+                                hx,
+                                hy,
+                                hpt.timeLabel + " • " + Math.round(hpt.windSpeed) + wUnit + " " + hpt.windCompass,
+                                "Gusts " + Math.round(hpt.windGust) + wUnit,
+                                root.windColor(hpt.windSpeed)
+                            )
                         }
                     }
 

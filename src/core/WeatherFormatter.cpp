@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTimeZone>
 #include <algorithm>
 #include <cmath>
 
@@ -169,6 +170,22 @@ QVariantMap WeatherFormatter::astronomyDetails(const LocationInfo &location,
     const int avgNightCloud = (nightCount > 0) ? qRound(static_cast<double>(nightCloudSum) / nightCount)
                                                : current.cloudCover;
 
+    const QDateTime nowUtc = QDateTime::currentDateTimeUtc();
+    QDateTime localNow;
+    if (!location.timezone.isEmpty()) {
+        const QTimeZone tz(location.timezone.toUtf8());
+        if (tz.isValid()) {
+            const QDateTime zoned = nowUtc.toTimeZone(tz);
+            localNow = QDateTime(zoned.date(), zoned.time());
+        }
+    }
+    if (!localNow.isValid() && sunrise.isValid() && sunrise.timeSpec() == Qt::OffsetFromUTC) {
+        localNow = nowUtc.toTimeZone(sunrise.timeZone());
+    }
+    if (!localNow.isValid()) {
+        localNow = QDateTime::currentDateTime();
+    }
+
     return WeatherUtils::computeAstronomyDetails(
         location.latitude,
         sunrise,
@@ -178,8 +195,9 @@ QVariantMap WeatherFormatter::astronomyDetails(const LocationInfo &location,
         avgNightCloud,
         nightMaxPrecip,
         current.visibilityKm,
-        QDateTime::currentDateTimeUtc(),
-        use12h);
+        nowUtc,
+        use12h,
+        localNow);
 }
 
 QVariantList WeatherFormatter::hourlyChartSeries(const QVector<HourlyForecast> &hourly,

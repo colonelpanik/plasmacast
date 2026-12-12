@@ -425,9 +425,11 @@ QVariantMap WeatherUtils::computeAstronomyDetails(double latitude,
                                                   int nightMaxPrecipProb,
                                                   double visibilityKm,
                                                   const QDateTime &nowUtc,
-                                                  bool use12h)
+                                                  bool use12h,
+                                                  const QDateTime &localNow)
 {
     QVariantMap out;
+    const double moonPhaseFrac = moonCycleFraction(nowUtc);
     const int moonIllum = moonIlluminationPercent(nowUtc);
     const QString moonName = moonPhaseName(nowUtc);
     const QString moonGlyph = moonPhaseGlyph(nowUtc);
@@ -464,6 +466,9 @@ QVariantMap WeatherUtils::computeAstronomyDetails(double latitude,
     out.insert(QStringLiteral("moonName"), moonName);
     out.insert(QStringLiteral("moonGlyph"), moonGlyph);
     out.insert(QStringLiteral("moonIllumination"), moonIllum);
+    out.insert(QStringLiteral("moonPhaseFraction"), moonPhaseFrac);
+    out.insert(QStringLiteral("daylightProgress"), -1.0);
+    out.insert(QStringLiteral("goldenHourFraction"), 0.14);
     out.insert(QStringLiteral("stargazingScore"), clampedScore);
     out.insert(QStringLiteral("stargazingStars"), stars);
     out.insert(QStringLiteral("stargazingStarGlyphs"), starGlyphs);
@@ -530,6 +535,22 @@ QVariantMap WeatherUtils::computeAstronomyDetails(double latitude,
     const QDateTime civilDusk = solarNoon.addSecs(civilHalf);
     out.insert(QStringLiteral("civilDawn"), formatClock(civilDawn, use12h, true));
     out.insert(QStringLiteral("civilDusk"), formatClock(civilDusk, use12h, true));
+
+    if (daySecs > 0) {
+        const QDateTime refLocal = localNow.isValid() ? localNow : QDateTime::currentDateTime();
+        const qint64 elapsed = sunrise.secsTo(refLocal);
+        if (elapsed >= 0 && elapsed <= daySecs) {
+            out.insert(QStringLiteral("daylightProgress"),
+                       static_cast<double>(elapsed) / static_cast<double>(daySecs));
+        } else {
+            out.insert(QStringLiteral("daylightProgress"), -1.0);
+        }
+        const double ghSecs = (goldenHalf <= 0 || goldenHalf >= halfDayActual)
+            ? static_cast<double>(halfDayActual) * 0.45
+            : static_cast<double>(halfDayActual - goldenHalf);
+        out.insert(QStringLiteral("goldenHourFraction"),
+                   qBound(0.05, ghSecs / static_cast<double>(daySecs), 0.45));
+    }
 
     if (goldenHalf <= 0 || goldenHalf >= halfDayActual) {
         // High-latitude winter: sun stays below +6° all day -> continuous low-sun golden light

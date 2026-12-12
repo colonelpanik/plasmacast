@@ -351,48 +351,110 @@ Kirigami.Page {
                     }
                 }
 
-                ListView {
-                    id: layerStrip
+                Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    orientation: ListView.Horizontal
-                    spacing: 4
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: root.layersModel
 
-                    function scrollBy(dx) {
-                        const maxScroll = Math.max(0, contentWidth - width)
-                        scrollAnim.to = Math.max(0, Math.min(maxScroll, contentX + dx))
-                        scrollAnim.restart()
+                    ListView {
+                        id: layerStrip
+                        anchors.fill: parent
+                        orientation: ListView.Horizontal
+                        spacing: 4
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: root.layersModel
+
+                        function scrollBy(dx) {
+                            const maxScroll = Math.max(0, contentWidth - width)
+                            scrollAnim.to = Math.max(0, Math.min(maxScroll, contentX + dx))
+                            scrollAnim.restart()
+                        }
+
+                        NumberAnimation {
+                            id: scrollAnim
+                            target: layerStrip
+                            property: "contentX"
+                            duration: ThemeTokens.animDuration(180)
+                            easing.type: Easing.OutCubic
+                        }
+
+                        delegate: QQC2.ToolButton {
+                            id: layerChip
+                            required property var modelData
+                            height: layerStrip.height
+                            leftPadding: 10
+                            rightPadding: 10
+                            topPadding: 4
+                            bottomPadding: 4
+                            checkable: true
+                            checked: root.activeLayer === modelData.id
+                            enabled: root.useWebMovingMap || !modelData.requiresWeb
+                            Accessible.name: modelData.label
+                            onClicked: root.selectLayer(modelData.id, modelData.kind, true)
+
+                            contentItem: RowLayout {
+                                spacing: 6
+                                Kirigami.Icon {
+                                    source: layerChip.modelData.iconSource || layerChip.modelData.icon || ""
+                                    isMask: Boolean(layerChip.modelData.iconSource)
+                                    color: layerChip.checked
+                                        ? Kirigami.Theme.highlightColor
+                                        : Kirigami.Theme.textColor
+                                    implicitWidth: 18
+                                    implicitHeight: 18
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                                QQC2.Label {
+                                    text: layerChip.modelData.label
+                                    color: layerChip.checked
+                                        ? Kirigami.Theme.highlightColor
+                                        : Kirigami.Theme.textColor
+                                    font.bold: layerChip.checked
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                            }
+                        }
+
+                        WheelHandler {
+                            onWheel: (event) => {
+                                const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                                layerStrip.contentX = Math.max(
+                                    0,
+                                    Math.min(Math.max(0, layerStrip.contentWidth - layerStrip.width),
+                                             layerStrip.contentX - delta * 0.6))
+                            }
+                        }
                     }
 
-                    NumberAnimation {
-                        id: scrollAnim
-                        target: layerStrip
-                        property: "contentX"
-                        duration: 180
-                        easing.type: Easing.OutCubic
+                    // Smooth left/right edge fade masks so scrolled chips never hard-clip mid-word
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 24
+                        z: 2
+                        visible: layerStrip.contentX > 2
+                        enabled: false
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: ThemeTokens.floatingFill(0.95) }
+                            GradientStop { position: 1.0; color: "transparent" }
+                        }
                     }
 
-                    delegate: QQC2.ToolButton {
-                        required property var modelData
-                        height: layerStrip.height
-                        text: modelData.label
-                        icon.name: modelData.icon
-                        checkable: true
-                        checked: root.activeLayer === modelData.id
-                        enabled: root.useWebMovingMap || !modelData.requiresWeb
-                        onClicked: root.selectLayer(modelData.id, modelData.kind, true)
-                    }
-
-                    WheelHandler {
-                        onWheel: (event) => {
-                            const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
-                            layerStrip.contentX = Math.max(
-                                0,
-                                Math.min(Math.max(0, layerStrip.contentWidth - layerStrip.width),
-                                         layerStrip.contentX - delta * 0.6))
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 24
+                        z: 2
+                        visible: layerStrip.contentWidth > layerStrip.width + 2
+                                 && layerStrip.contentX < layerStrip.contentWidth - layerStrip.width - 2
+                        enabled: false
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: "transparent" }
+                            GradientStop { position: 1.0; color: ThemeTokens.floatingFill(0.95) }
                         }
                     }
                 }

@@ -12,14 +12,29 @@ SurfaceCard {
     signal closeRequested()
 
     readonly property var astro: controller ? controller.astronomyDetails : null
+    readonly property bool isOpen: expanded && Boolean(astro)
 
-    visible: expanded && Boolean(astro)
+    clip: true
+    visible: isOpen || implicitHeight > 1
+    opacity: isOpen ? 1.0 : 0.0
     border.color: Qt.alpha(ThemeTokens.goldenHourAm, 0.35)
-    implicitHeight: astroDrawerCol.implicitHeight + Kirigami.Units.largeSpacing * 2
+    implicitHeight: isOpen ? (astroDrawerCol.implicitHeight + Kirigami.Units.largeSpacing * 2) : 0
+
+    Behavior on implicitHeight {
+        NumberAnimation {
+            duration: ThemeTokens.animDuration(240)
+            easing.type: Easing.OutCubic
+        }
+    }
+    Behavior on opacity {
+        NumberAnimation { duration: ThemeTokens.animDuration(180) }
+    }
 
     ColumnLayout {
         id: astroDrawerCol
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
         anchors.margins: Kirigami.Units.largeSpacing
         spacing: Kirigami.Units.smallSpacing
 

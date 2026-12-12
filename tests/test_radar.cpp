@@ -332,6 +332,40 @@ private Q_SLOTS:
         QVERIFY(sources.size() >= 6);
         QCOMPARE(sources.first().toMap().value(QStringLiteral("id")).toString(), QStringLiteral("auto"));
     }
+
+    void testBundledLayerAndGlyphSvgResources()
+    {
+        LocationInfo paris;
+        paris.countryCode = QStringLiteral("FR");
+        paris.latitude = 48.86;
+        paris.longitude = 2.35;
+
+        LocationInfo nyc;
+        nyc.countryCode = QStringLiteral("US");
+        nyc.latitude = 40.71;
+        nyc.longitude = -74.01;
+
+        for (const LocationInfo &loc : {paris, nyc}) {
+            const QVariantList layers = MapLayerCatalog::availableMapLayers(loc);
+            QVERIFY(!layers.isEmpty());
+            for (const QVariant &v : layers) {
+                const QString iconSrc = v.toMap().value(QStringLiteral("iconSource")).toString();
+                QVERIFY2(iconSrc.startsWith(QStringLiteral("qrc:/plasmacast/icons/layer-")),
+                         qPrintable(iconSrc));
+                const QString qrcPath = iconSrc.mid(3); // ":/plasmacast/icons/..."
+                QVERIFY2(QFile::exists(qrcPath), qPrintable(qrcPath));
+            }
+        }
+
+        for (const QString &glyph : {
+                 QStringLiteral(":/plasmacast/icons/glyph-drop.svg"),
+                 QStringLiteral(":/plasmacast/icons/glyph-sun.svg"),
+                 QStringLiteral(":/plasmacast/icons/glyph-moon.svg"),
+                 QStringLiteral(":/plasmacast/icons/glyph-snow.svg"),
+             }) {
+            QVERIFY2(QFile::exists(glyph), qPrintable(glyph));
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestRadar)

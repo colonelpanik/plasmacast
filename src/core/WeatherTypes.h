@@ -174,7 +174,8 @@ public:
                                                int nightMaxPrecipProb,
                                                double visibilityKm,
                                                const QDateTime &nowUtc,
-                                               bool use12h);
+                                               bool use12h,
+                                               const QDateTime &localNow = QDateTime());
 };
 
 } // namespace PlasmaCast

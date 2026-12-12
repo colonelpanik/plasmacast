@@ -21,19 +21,32 @@ Rectangle {
     readonly property color accentColor: isHighSeverity ? ThemeTokens.alertSevere : ThemeTokens.alertModerate
 
     visible: controller && controller.alertCount > 0
+    clip: true
     radius: compact ? 8 : ThemeTokens.radiusLg
     color: Qt.alpha(accentColor, compact ? 0.18 : 0.16)
     border.color: Qt.alpha(accentColor, 0.55)
     border.width: compact ? 1 : 1.5
-    implicitHeight: alertsCol.implicitHeight + (compact ? 12 : 18)
+    implicitHeight: headerWrap.implicitHeight
+        + (root.expanded ? (detailsWrap.implicitHeight + (compact ? 6 : 8)) : 0)
+        + (compact ? 12 : 20)
+
+    Behavior on implicitHeight {
+        NumberAnimation {
+            duration: ThemeTokens.animDuration(220)
+            easing.type: Easing.OutCubic
+        }
+    }
 
     ColumnLayout {
         id: alertsCol
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
         anchors.margins: root.compact ? 6 : 10
         spacing: root.compact ? 6 : 8
 
         Item {
+            id: headerWrap
             Layout.fillWidth: true
             implicitHeight: headerRow.implicitHeight
 
@@ -96,10 +109,17 @@ Rectangle {
 
                 Kirigami.Icon {
                     visible: root.compact
-                    source: root.expanded ? "arrow-up" : "arrow-down"
+                    source: "arrow-down"
                     implicitWidth: 14
                     implicitHeight: 14
                     opacity: 0.75
+                    rotation: root.expanded ? 180 : 0
+                    Behavior on rotation {
+                        NumberAnimation {
+                            duration: ThemeTokens.animDuration(200)
+                            easing.type: Easing.OutCubic
+                        }
+                    }
                 }
             }
 
@@ -112,9 +132,14 @@ Rectangle {
         }
 
         ColumnLayout {
-            visible: root.expanded
+            id: detailsWrap
+            visible: root.expanded || opacity > 0.01
+            opacity: root.expanded ? 1.0 : 0.0
             Layout.fillWidth: true
             spacing: root.compact ? 6 : 8
+            Behavior on opacity {
+                NumberAnimation { duration: ThemeTokens.animDuration(180) }
+            }
 
             Repeater {
                 model: root.controller ? root.controller.activeAlerts : []

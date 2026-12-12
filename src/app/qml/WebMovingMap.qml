@@ -85,6 +85,7 @@ Item {
         WebChannel.id: "mapBridge"
 
         property bool isDarkUi: root.isDarkUi
+        property bool isImperial: root.controller && root.controller.settings ? root.controller.settings.isImperial : false
         property string basemapUrlTemplate: root.controller ? root.controller.basemapUrlTemplate(root.isDarkUi) : ""
         property string basemapOverlayUrlTemplate: root.controller ? root.controller.basemapOverlayUrlTemplate(root.isDarkUi) : ""
         property string layerMode: root.layerMode
@@ -167,6 +168,7 @@ Item {
     function pushVisualConfig() {
         mapBridge.visualConfigChanged({
             isDarkUi: root.isDarkUi,
+            isImperial: root.controller && root.controller.settings ? root.controller.settings.isImperial : false,
             basemapUrlTemplate: root.controller ? root.controller.basemapUrlTemplate(root.isDarkUi) : "",
             basemapOverlayUrlTemplate: root.controller ? root.controller.basemapOverlayUrlTemplate(root.isDarkUi) : "",
             layerMode: root.layerMode,

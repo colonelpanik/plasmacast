@@ -4,14 +4,17 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
 import org.colonelpanik.plasmacast.core
 
-Rectangle {
+HeroAtmosphericBackdrop {
     id: root
 
     required property WeatherController controller
 
+    wmoCode: root.controller.currentWeather.wmoCode
+    isDay: root.controller.currentWeather.isDay
+    validWeather: root.controller.currentWeather.valid
+    tintStrength: 0.72
+    ambientEnabled: false
     radius: ThemeTokens.radiusHero
-    color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.56)
-    border.color: ThemeTokens.subtleBorder(0.16)
 
     ColumnLayout {
         anchors.fill: parent
@@ -132,14 +135,25 @@ Rectangle {
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
-                PlasmaComponents.Label {
+                RowLayout {
                     visible: root.controller.nextPrecipSummary !== ""
-                    text: "💧 " + root.controller.nextPrecipSummary
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                    color: ThemeTokens.precipRain
-                    font.bold: true
-                    elide: Text.ElideRight
                     Layout.fillWidth: true
+                    spacing: 4
+                    Kirigami.Icon {
+                        source: "qrc:/plasmacast/icons/glyph-drop.svg"
+                        isMask: true
+                        color: ThemeTokens.precipRain
+                        implicitWidth: 11
+                        implicitHeight: 11
+                    }
+                    PlasmaComponents.Label {
+                        text: root.controller.nextPrecipSummary
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        color: ThemeTokens.precipRain
+                        font.bold: true
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
                 }
             }
         }
